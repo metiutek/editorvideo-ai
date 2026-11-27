@@ -975,4 +975,4 @@ MIT — see [LICENSE](https://github.com/metiutek/editorvideo-ai/blob/main/LICEN
 
 ---
 
-Created by [Mattia Cibin (Metiu)](https://metiu.xyz/) — independent developer from Italy.
+Created by [Mattia Cibin](https://metiu.xyz/).
