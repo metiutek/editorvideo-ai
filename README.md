@@ -678,7 +678,7 @@ tied to a Facebook page and an approved Meta app.
 news), `web_read` reads any page and lists its images and videos, `web_download` grabs any
 image, video or audio — video pages too, with yt-dlp — and imports it into the bin, folder
 `web`. The *web* tab in the left panel does the same by hand. Search works with no key
-(DuckDuckGo, Bing for images) or with Brave, Tavily or your SearXNG. Every file's origin goes
+(DuckDuckGo, Bing for images) or with Brave, Tavily, Keenable (web pages only; it logs queries and IP addresses with or without a key, see [its data and privacy page](https://docs.keenable.ai/data-privacy)) or your SearXNG. Every file's origin goes
 into `FONTI.md` next to the project: check the license before publishing. Local and private
 network addresses are always refused.
 

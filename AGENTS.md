@@ -385,7 +385,7 @@ chiamata vera a Google o TikTok.
 
 `web.py` da' all'agente tutto il web, senza siti fissi: `web_search` (web, immagini, video,
 notizie; motore senza chiave DuckDuckGo + Bing per le immagini, oppure Brave, Tavily,
-SearXNG), `web_read` (testo e media di una pagina), `web_download` (file diretti e pagine
+Keenable (solo web, `KEENABLE_API_KEY`), SearXNG), `web_read` (testo e media di una pagina), `web_download` (file diretti e pagine
 video con yt-dlp, importati nella cartella `web` del bin, con la fonte in `FONTI.md`). Gli
 indirizzi locali e privati sono chiusi anche dopo un redirect: una pagina non deve poter
 parlare all'API dell'editor. I test usano `VEDIT_WEB_LOCALE=1` e un server finto.

@@ -700,7 +700,7 @@ notizie), `web_read` legge qualunque pagina ed elenca le sue immagini e i suoi v
 `web_download` scarica qualunque immagine, video o audio — anche dalle pagine video, con
 yt-dlp — e lo importa nel bin, cartella `web`. La scheda *web* nel pannello sinistro fa lo
 stesso a mano. La ricerca funziona senza chiave (DuckDuckGo, Bing per le immagini) o con
-Brave, Tavily o un tuo SearXNG. La provenienza di ogni file va in `FONTI.md` accanto al
+Brave, Tavily, Keenable (solo pagine web; registra query e indirizzi IP con o senza chiave, vedi [la sua pagina su dati e privacy](https://docs.keenable.ai/data-privacy)) o un tuo SearXNG. La provenienza di ogni file va in `FONTI.md` accanto al
 progetto: controlla la licenza prima di pubblicare. Gli indirizzi locali e di rete privata
 sono sempre rifiutati.
 
