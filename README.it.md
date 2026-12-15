@@ -62,6 +62,18 @@ Qualcosa non va? `vedit doctor` dice cosa manca e come sistemarlo.
 5. **Esporta** (barra in alto → *export*), poi se vuoi **pubblica** su YouTube o TikTok
    (barra in alto → *publish*, accesso una volta sola).
 
+**Codex con ChatGPT** funziona direttamente nel pannello dell'assistente. Installa la Codex
+CLI aggiornata con `npm install -g @openai/codex`, poi `codex login` e scegli ChatGPT se non
+hai ancora fatto l'accesso. In vedit clicca il modello attivo, apri **all model settings**,
+seleziona **Codex** sotto **Claude Code** e clicca **use this**. Lascia vuoto il modello per
+quello predefinito. Nessuna chiave API. Se l'eseguibile non e' nel PATH, indica il percorso
+completo in `VEDIT_CODEX`.
+
+Codex usa il server MCP dell'editor, con comandi di shell e server MCP esterni disattivati.
+Ogni richiesta porta il contesto della conversazione del progetto e le immagini allegate.
+Del girato Codex puo' guardare fotogrammi campionati, cambi di scena e trascrizioni; dell'audio
+livelli, silenzi e battiti. La chat non manda al modello flussi audio o video completi.
+
 L'assistente **ricorda le tue preferenze fra un progetto e l'altro** (formato abituale,
 stile, voce…): le vedi e le correggi dal pulsante col segnalibro nella scheda assistente.
 Nelle impostazioni del modello, *what the assistant can use* gli fa usare anche **le tue
@@ -231,7 +243,7 @@ cd ..
 il server te lo dice invece di mostrare una pagina bianca.
 
 **Assistente in chat (facoltativo).** Il modello si sceglie dentro l'app, nella scheda
-*assistente*: Claude Code installato sul computer (nessuna chiave), Claude con chiave API,
+*assistente*: Claude Code o Codex installati sul computer (nessuna chiave), Claude con chiave API,
 oppure qualunque servizio compatibile OpenAI (OpenAI, Gemini, OpenRouter, Ollama…). Per usare
 Claude con la chiave serve il pacchetto `anthropic`:
 
@@ -430,6 +442,8 @@ senza riavviare:
 - **Claude Code** installato sul computer: usa il tuo abbonamento, nessuna chiave. Lavora sul
   progetto aperto attraverso il server MCP dell'editor stesso, quindi vedi ogni modifica
   comparire in timeline mentre la fa;
+- **Codex** (Codex CLI con accesso ChatGPT): nessuna chiave API, stesso server MCP, solo gli
+  strumenti dell'editor;
 - **Anthropic** (Claude) con una chiave API;
 - qualunque servizio che parla il protocollo **chat/completions di OpenAI**: OpenAI, Google
   Gemini, OpenRouter, Groq, Mistral, DeepSeek, xAI, i modelli locali di **Ollama** o

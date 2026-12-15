@@ -899,6 +899,7 @@ button.chip.on { background: var(--accent-soft); border-color: var(--accent); co
   background: var(--accent-soft); border: 1px solid rgba(255,138,92,.35); color: var(--text);
   border-radius: var(--r-lg); padding: 9px 12px; font-size: 12px;
 }
+.chatproviders > .prov:nth-child(-n+2) { grid-column: 1 / -1; }
 .provgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .prov {
   height: auto; min-height: 36px; padding: 6px 10px; justify-content: flex-start; gap: 8px;

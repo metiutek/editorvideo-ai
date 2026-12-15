@@ -29,6 +29,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+from . import codex
+
 # --------------------------------------------------------------------------
 # catalogo
 # --------------------------------------------------------------------------
@@ -38,6 +40,9 @@ PROVIDERS: list[dict] = [
      "modello": "", "modelli": ["", "fable", "opus", "sonnet", "haiku"],
      "nota": "Uses the Claude Code installed on this computer, with your subscription. "
              "No key to paste."},
+    {"id": "codex", "nome": "Codex", "tipo": "codex", "chiave": False,
+     "modello": "", "modelli": [""],
+     "nota": "Uses Codex CLI. Run codex login once and sign in with ChatGPT. No API key needed."},
     {"id": "anthropic", "nome": "Anthropic (Claude)", "tipo": "anthropic", "chiave": True,
      "env": "ANTHROPIC_API_KEY", "modello": "claude-opus-5-5",
      "modelli": ["claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5-5", "claude-haiku-5-5"],
@@ -166,9 +171,12 @@ def imposta_rapido(modello: str | None = None, sforzo: str | None = None) -> dic
     return stato()
 
 
+def sforzo_codex(cfg: dict) -> str:
+    return "xhigh" if cfg.get("sforzo") == "max" else cfg.get("sforzo", "")
+
+
 def ha_sforzo(p: dict) -> bool:
-    """Solo Claude (Code o API) capisce lo sforzo."""
-    return p["tipo"] in ("claude_code", "anthropic")
+    return p["tipo"] in ("claude_code", "anthropic", "codex")
 
 
 def imposta(provider_id: str, chiave: str | None = None, modello: str | None = None,
@@ -209,6 +217,9 @@ def claude_exe() -> str | None:
 
 def _pronto(p: dict, cfg: dict) -> str | None:
     """None se il provider si puo' usare, altrimenti il motivo in parole."""
+    if p["tipo"] == "codex":
+        return None if codex.eseguibile() else (
+            "Install Codex CLI with npm install -g @openai/codex or set VEDIT_CODEX to the executable.")
     if p["tipo"] == "claude_code":
         return None if claude_exe() else (
             "Claude Code is not installed on this computer: "
@@ -242,17 +253,19 @@ def stato() -> dict:
         k = _chiave(p, cfg)
         elenco.append({
             "id": p["id"], "nome": p["nome"], "tipo": p["tipo"], "vuole_chiave": p["chiave"],
-            "nota": p.get("nota", ""), "modello": _modello(p, cfg), "modelli": p.get("modelli", []),
+            "nota": p.get("nota", ""), "modello": _modello(p, cfg),
+            "modelli": codex.modelli() if p["tipo"] == "codex" else p.get("modelli", []),
             "indirizzo": _indirizzo(p, cfg), "indirizzo_modificabile": p["tipo"] == "openai",
             "chiave": _maschera(k), "chiave_da_ambiente": bool(k) and p["id"] not in cfg["chiavi"],
             "pronto": _pronto(p, cfg) is None, "motivo": _pronto(p, cfg),
         })
     attivo = cfg["provider"] or _scelta_automatica(cfg)
     a = next((e for e in elenco if e["id"] == attivo), None)
+    sforzi = SFORZI[:-1] if attivo == "codex" else SFORZI
     return {
         "provider": attivo, "providers": elenco, "accesso": cfg["accesso"],
-        "sforzo": cfg["sforzo"],
-        "sforzi": list(SFORZI) if attivo and ha_sforzo(provider(attivo)) else [],
+        "sforzo": sforzo_codex(cfg) if attivo == "codex" else cfg["sforzo"],
+        "sforzi": list(sforzi) if attivo and ha_sforzo(provider(attivo)) else [],
         "modelli": a["modelli"] if a else [],
         "ok": bool(a and a["pronto"]),
         "model": a["modello"] if a else "", "nome": a["nome"] if a else "",
@@ -814,6 +827,15 @@ def chiedi_con_immagini(prompt: str, percorsi: list[str], timeout: float = 240.0
             with urllib.request.urlopen(req, timeout=timeout) as res:
                 d = json.loads(res.read().decode("utf-8", "replace"))
             return str(((d.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        if tipo == "codex":
+            testo = []
+            for ev in codex.esegui([*immagini, {"type": "text", "text": prompt}],
+                                   _modello(p, cfg), sforzo_codex(cfg), timeout=timeout):
+                if ev["type"] == "error":
+                    raise RuntimeError(ev["message"])
+                if ev["type"] == "text":
+                    testo.append(ev["text"])
+            return "".join(testo).strip()
         if tipo == "claude_code":
             exe = claude_exe()
             if not exe:

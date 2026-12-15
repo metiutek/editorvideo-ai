@@ -876,7 +876,9 @@ def run(store: Any, stato_chat: dict, question: str, run_op: Callable[[str, dict
         p, cfg = llm.attivo()
     except (RuntimeError, ValueError) as exc:
         raise ChatUnavailable(str(exc)) from exc
-    if stato_chat.get("provider") != p["id"]:
+    # Codex usa turni effimeri: ricostruisci anche memoria, stile e raccolta.
+    nativo = p["tipo"] in ("claude_code", "codex")
+    if p["tipo"] == "codex" or stato_chat.get("provider") != p["id"]:
         stato_chat.clear()
         stato_chat.update({"provider": p["id"], "messaggi": [], "sessione": None})
 
@@ -885,7 +887,7 @@ def run(store: Any, stato_chat: dict, question: str, run_op: Callable[[str, dict
     if precedente and not stato_chat.get("messaggi") and not stato_chat.get("sessione"):
         contenuto.append({"type": "text", "text": "Conversazione gia' avuta su questo progetto "
                           "(riprendi da qui, il progetto e' gia' in questo stato):\n" + precedente})
-    if p["tipo"] != "claude_code":
+    if not nativo:
         # lo stato va nel turno utente, non nel prompt di sistema: il prefisso
         # resta identico fra un turno e l'altro e la cache non si invalida.
         # Solo quando e' cambiato: la cronologia ha gia' quello precedente
@@ -929,7 +931,7 @@ def run(store: Any, stato_chat: dict, question: str, run_op: Callable[[str, dict
     contenuto.append({"type": "text", "text": comando_skill(
         question, p["tipo"] == "claude_code", store.path)})
 
-    if p["tipo"] == "claude_code":
+    if nativo:
         # le sue skill Claude Code le trova da se'; quelle di vedit passano dal server MCP
         indice = estensioni.indice_skill(store.path, solo_vedit=True,
                                          strumento="use_skill (server MCP vedit)")
@@ -938,6 +940,15 @@ def run(store: Any, stato_chat: dict, question: str, run_op: Callable[[str, dict
             stato_chat["skill_inviate"] = indice
         if not mcp_url:
             yield {"type": "error", "message": "the editor's MCP server is not running"}
+            return
+        if p["tipo"] == "codex":
+            istruzioni = llm.SISTEMA_CLAUDE_CODE.replace(
+                "strumenti mcp__vedit__", "strumenti del server MCP vedit").replace(
+                "mcp__vedit__ask_user", "ask_user").replace(
+                "PNG che puoi aprire con Read", "allegati al messaggio")
+            contenuto.insert(0, {"type": "text", "text": istruzioni})
+            yield from llm.codex.esegui(contenuto, llm._modello(p, cfg), llm.sforzo_codex(cfg),
+                                         mcp_url, fermo)
             return
         cwd = str(Path(store.path).parent) if store.path else None
         yield from llm.run_claude_code(p, cfg, stato_chat, contenuto, mcp_url, cwd, fermo)

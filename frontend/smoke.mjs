@@ -159,6 +159,10 @@ const attendi = async (che, quale, ms = 8000) => {
 
 // selezione di una clip: apre il pannello proprieta' con i keyframe
 const clip = await attendi('clip in timeline', () => root.querySelector('.clip'))
+const picker = root.querySelector('input[type="file"][aria-label="Media files"]')
+let pickerOpened = false
+picker.addEventListener('click', (e) => { e.preventDefault(); pickerOpened = true })
+root.querySelector('button[title="Import files from disk"]').click()
 const html = root.innerHTML
 clip.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, clientX: 40, clientY: 40 }))
 dom.window.document.dispatchEvent(new dom.window.PointerEvent('pointerup', { bubbles: true }))
@@ -166,6 +170,7 @@ await new Promise((r) => setTimeout(r, 150))
 const afterClick = root.innerHTML
 
 const checks = [
+  ['il + dei media apre la selezione file multipla del sistema', pickerOpened && picker.multiple],
   ['selezione clip', afterClick.includes('position and scale')],
   ['pannello transizione', afterClick.includes('out transition')],
   ['tipi di transizione', afterClick.includes('wipe right')],

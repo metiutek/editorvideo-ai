@@ -2,6 +2,20 @@
 
 Le voci più recenti stanno in cima.
 
+## Non rilasciato
+
+### Aggiunto
+- **Codex come assistente in chat** (`codex.py`): Codex CLI con accesso ChatGPT, nessuna
+  chiave API. Lavora sul progetto aperto attraverso il server MCP dell'editor, con shell e
+  server MCP esterni spenti; ogni turno e' effimero e riceve conversazione, memoria e
+  immagini allegate. Lo sforzo arriva fino a `xhigh`. `VEDIT_CODEX` indica l'eseguibile.
+- **Import con la selezione file del sistema**: il `+` dei media apre la finestra di
+  selezione multipla del browser; il pulsante a cartella collega file e cartelle senza
+  copiarli.
+
+### Corretto
+- README: tolta una riga ripetuta nel passo dell'assistente.
+
 ## v0.6.0 — 2026-11-18 · Raccolte, gestione dei progetti, memoria del progetto
 
 ### Aggiunto

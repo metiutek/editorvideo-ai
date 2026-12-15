@@ -798,7 +798,7 @@ function ModelSettings({ available, setError, onSaved }) {
       {available?.motivo && !available?.ok && (
         <div className="avviso">{available.motivo}</div>
       )}
-      <div className="provgrid">
+      <div className="provgrid chatproviders">
         {list.map((x) => (
           <button key={x.id} className={`prov ${x.id === pid ? 'on' : ''}`} onClick={() => setPid(x.id)}>
             <span className={`dot ${x.pronto ? 'ok' : ''}`} />
@@ -817,15 +817,32 @@ function ModelSettings({ available, setError, onSaved }) {
                 onChange={(e) => setChiave(e.target.value)} />
             </label>
           )}
-          <label className="campo">
-            <span>model</span>
-            <input list={`modelli-${p.id}`} value={modello}
-              placeholder={p.tipo === 'claude_code' ? 'the Claude Code default' : 'model name'}
-              onChange={(e) => setModello(e.target.value)} />
-            <datalist id={`modelli-${p.id}`}>
-              {p.modelli.filter(Boolean).map((m) => <option key={m} value={m} />)}
-            </datalist>
-          </label>
+          {p.tipo === 'codex' ? (
+            <label className="campo">
+              <span>model</span>
+              <select value={modello} onChange={(e) => setModello(e.target.value)}>
+                <option value="">Codex default</option>
+                {[...new Set([...p.modelli, modello])].filter(Boolean).map((m) =>
+                  <option key={m} value={m}>{m}</option>)}
+              </select>
+            </label>
+          ) : (
+            <label className="campo">
+              <span>model</span>
+              <input list={`modelli-${p.id}`} value={modello}
+                placeholder={p.tipo === 'claude_code' ? 'default model' : 'model name'}
+                onChange={(e) => setModello(e.target.value)} />
+              <datalist id={`modelli-${p.id}`}>
+                {p.modelli.filter(Boolean).map((m) => <option key={m} value={m} />)}
+              </datalist>
+            </label>
+          )}
+          {p.tipo === 'codex' && p.modelli.length <= 1 && (
+            <label className="campo">
+              <span>custom model ID</span>
+              <input value={modello} placeholder="optional" onChange={(e) => setModello(e.target.value)} />
+            </label>
+          )}
           {p.indirizzo_modificabile && (
             <label className="campo">
               <span>address</span>
@@ -833,9 +850,9 @@ function ModelSettings({ available, setError, onSaved }) {
                 onChange={(e) => setIndirizzo(e.target.value)} />
             </label>
           )}
-          {p.tipo === 'claude_code' && (
+          {['claude_code', 'codex'].includes(p.tipo) && (
             <div className="hint">
-              Claude Code works on this project through the editor's MCP server
+              {p.nome} works on this project through the editor's MCP server
               {available?.mcp ? <> (<code>{available.mcp}</code>)</> : ''}: you see every change
               appear in the timeline as it makes it.
             </div>
@@ -854,7 +871,7 @@ function ModelSettings({ available, setError, onSaved }) {
           <div className="hint">Keys stay on this computer (~/.vedit/llm.json), never in the project.</div>
         </div>
       )}
-      <Accesso claudeCode={p?.tipo === 'claude_code'} setError={setError} />
+      <Accesso codex={p?.tipo === 'codex'} claudeCode={p?.tipo === 'claude_code'} setError={setError} />
     </div>
   )
 }
@@ -919,11 +936,17 @@ const LIVELLI = [
  * decide le opzioni con cui parte; con i modelli via API vedit collega i server
  * MCP locali e passa le skill (estensioni.py).
  */
-function Accesso({ claudeCode, setError }) {
+function Accesso({ codex, claudeCode, setError }) {
   const [st, setSt] = useState(null)
   const [collegando, setCollegando] = useState(false)
   useEffect(() => { api.estensioni().then(setSt).catch((e) => setError(e.message)) }, [])  // eslint-disable-line react-hooks/exhaustive-deps
   if (!st) return null
+  if (codex) return (
+    <div className="accesso">
+      <div className="hint">Codex uses editor tools only. Shell commands and external MCP servers are disabled.</div>
+      <SkillMontaggio st={st} setSt={setSt} setError={setError} />
+    </div>
+  )
   const imposta = (body) => api.setEstensioni(body).then(setSt).catch((e) => setError(e.message))
   // risposta incompleta (server vecchio): il pannello resta vuoto, l'editor non cade
   const server = Array.isArray(st.server) ? st.server : []

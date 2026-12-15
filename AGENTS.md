@@ -63,10 +63,12 @@ di inventarti una diagnosi.
 | extra `chat` non installabile | l'assistente in chat resta spento, tutto il resto è identico. |
 
 L'assistente in chat dentro la UI si configura dall'app (scheda *assistente*): Claude Code
-installato sul computer, Claude con chiave, o qualunque servizio compatibile OpenAI. Le chiavi
-stanno in `~/.vedit/llm.json`, mai nel progetto. Senza modello la scheda dice cosa manca;
-nessun'altra funzione ne risente. Il codice sta in `llm.py` (motori) e `chat.py` (strumenti,
-riferimenti).
+installato sul computer, Codex CLI con accesso ChatGPT, Claude con chiave, o qualunque
+servizio compatibile OpenAI. Le chiavi stanno in `~/.vedit/llm.json`, mai nel progetto.
+Senza modello la scheda dice cosa manca; nessun'altra funzione ne risente. Il codice sta in
+`llm.py` (motori), `codex.py` (Codex CLI: `codex exec` effimero, solo il server MCP
+dell'editor, shell spenta, login ChatGPT controllato prima del turno) e `chat.py`
+(strumenti, riferimenti).
 
 ---
 
@@ -111,6 +113,7 @@ backend/vedit/
   interscambio.py timeline per e da altri montaggi: EDL, FCPXML, OTIO
   proxy.py       proxy, forme d'onda, miniature
   chat.py        assistente: i suoi strumenti sono i metodi di Store
+  codex.py       Codex CLI come motore della chat (login ChatGPT, solo MCP dell'editor)
   tts.py         voce dal testo (OpenAI e compatibili, ElevenLabs, Piper, sistema)
   blocchi.py     grafiche animate pronte per add_html (add_block / list_blocks)
   blocchi_piu.py altri 23 blocchi, registrati da blocchi.py (non importarlo da solo)

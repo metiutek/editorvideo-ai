@@ -142,6 +142,7 @@ function Avanzamento({ stato, onAnnulla }) {
 export default function MediaBin({
   project, run, setError, onOpenSource, onImport, uploading, onAnnulla, ask,
 }) {
+  const fileInput = useRef(null)
   const [open, setOpen] = useState({})
   const [dragOver, setDragOver] = useState(null)
   // il tratteggio di lista e cartelle si spegne comunque finisca il trascinamento
@@ -249,8 +250,16 @@ export default function MediaBin({
         <span className="spacer" />
         <button className="icon sm" disabled={!project} title="New folder"
           onClick={() => setNewFolder('')}><Icon name="cartellaPiu" size={14} /></button>
-        <button className="icon sm" disabled={!project} title="Import files from disk"
-          onClick={() => onImport(null)}><Icon name="piu" size={14} /></button>
+        <button className="icon sm" disabled={!project} title="Link files or folders without copying"
+          onClick={() => onImport(null)}><Icon name="cartella" size={14} /></button>
+        <input ref={fileInput} type="file" multiple hidden aria-label="Media files"
+          onChange={(e) => {
+            const files = Array.from(e.target.files || [])
+            e.target.value = ''
+            if (files.length) onImport(files)
+          }} />
+        <button className="icon sm" title="Import files from disk"
+          onClick={() => fileInput.current?.click()}><Icon name="piu" size={14} /></button>
       </div>
 
       <div className={`medialist ${dragOver === '' ? 'droptarget' : ''}`} ref={listaRef}

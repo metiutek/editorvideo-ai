@@ -68,12 +68,23 @@ Something wrong? `vedit doctor` tells you what is missing and how to fix it.
    titles"*. The edit appears on the timeline while it works; Ctrl+Z undoes anything.
    Click the model pill at the top of the chat to switch model and **effort** in one click;
    every project keeps **its own conversation**, so reopening it picks up where you left.
-   Click the model pill at the top of the chat to switch model and **effort** in one click;
-   every project keeps **its own conversation**, so reopening it picks up where you left.
 4. **Voiceover**: top bar → *voice*, write the text, click *generate and add*. The system
    voice works with nothing to set up; OpenAI, ElevenLabs or Piper sound better.
 5. **Export** (top bar → *export*), then **publish** to YouTube or TikTok if you like
    (top bar → *publish*, sign in once).
+
+**Codex with ChatGPT** works directly in the assistant panel. Install the current Codex CLI
+with `npm install -g @openai/codex`, then run `codex login` and choose ChatGPT if you
+haven't signed in yet. In vedit, click the active model, open **all model settings**,
+select **Codex** below **Claude Code** and click **use this**. Leave the model blank
+for the default. No API key is needed. If the executable is outside PATH, set
+`VEDIT_CODEX` to its full path.
+
+Codex uses the editor's MCP server with shell commands and external MCP servers disabled.
+Each request includes the project conversation context and any attached images.
+For footage, Codex can inspect sampled frames, scene changes and transcripts.
+For audio it can check levels, silence and beats. The chat does not send complete
+audio or video streams to the model.
 
 The assistant **remembers your preferences across projects** (your usual format, style,
 voice…): see and edit them from the bookmark button in the assistant tab. In the model
@@ -424,6 +435,7 @@ appears in the timeline and undoes with Ctrl+Z, exactly like your own edit.
 - **Claude Code** already installed on your computer: uses your Claude subscription, no key.
   It works on the open project through the editor's own MCP server, so you watch every edit
   land in the timeline as it happens;
+- **Codex** (Codex CLI signed in with ChatGPT): no API key, same MCP server, editor tools only;
 - **Anthropic** (Claude) with an API key;
 - anything that speaks the **OpenAI chat/completions** protocol: OpenAI, Google Gemini,
   OpenRouter, Groq, Mistral, DeepSeek, xAI, local models in **Ollama** or **LM Studio**, or any
