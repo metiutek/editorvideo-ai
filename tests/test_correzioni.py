@@ -198,3 +198,58 @@ def test_richieste_da_altri_siti_rifiutate():
                           headers={"origin": "http://localhost:5173"}).status_code == 200
     finally:
         api_mod._host_consentiti.clear()
+
+
+def test_altra_porta_di_localhost_e_un_altro_sito():
+    """Una pagina su un'altra porta di localhost non deve poter mandare form all'API."""
+    api_mod._consenti_host("127.0.0.1")
+    try:
+        with TestClient(api_mod.app, base_url="http://127.0.0.1:8760") as c:
+            assert c.post("/api/chat/reset",
+                          headers={"origin": "http://localhost:9999"}).status_code == 403
+            assert c.post("/api/chat/reset",
+                          headers={"origin": "http://127.0.0.1"}).status_code == 403
+            assert c.post("/api/chat/reset",
+                          headers={"origin": "http://127.0.0.1:8760"}).status_code == 200
+            assert c.post("/api/chat/reset",
+                          headers={"origin": "http://localhost:8760"}).status_code == 200
+            assert c.post("/api/chat/reset", headers={"origin": "garbage"}).status_code == 403
+    finally:
+        api_mod._host_consentiti.clear()
+
+
+def test_in_rete_serve_il_token():
+    """Con --host 0.0.0.0 chi non ha il token viene rifiutato; il token diventa un cookie."""
+    from starlette.websockets import WebSocketDisconnect
+
+    api_mod._consenti_host("0.0.0.0")
+    token = api_mod._token
+    try:
+        assert token and api_mod.url_con_token("http://x:1") == f"http://x:1/?token={token}"
+        lan = {"host": "192.168.1.50:8760"}
+        # TestClient si presenta come "testclient": per il server e' un altro computer
+        with TestClient(api_mod.app, base_url="http://192.168.1.50:8760") as c:
+            assert c.get("/api/recenti", headers=lan).status_code == 403
+            assert c.get("/api/recenti", params={"token": "sbagliato"}, headers=lan).status_code == 403
+            r = c.get("/api/recenti", params={"token": token}, headers=lan)
+            assert r.status_code == 200 and r.cookies.get("vedit_token") == token
+            # da qui in poi basta il cookie
+            assert c.get("/api/recenti", headers=lan).status_code == 200
+            # un altro sito resta fuori anche col cookie
+            assert c.post("/api/chat/reset",
+                          headers={**lan, "origin": "http://evil.example"}).status_code == 403
+            assert c.post("/api/chat/reset",
+                          headers={**lan, "origin": "http://192.168.1.50:8760"}).status_code == 200
+        with TestClient(api_mod.app, base_url="http://192.168.1.50:8760") as c:
+            try:
+                with c.websocket_connect("/ws", headers=lan) as ws:
+                    ws.receive_json()
+                aperto = True
+            except WebSocketDisconnect:
+                aperto = False
+            assert not aperto
+            with c.websocket_connect(f"/ws?token={token}", headers=lan) as ws:
+                assert ws.receive_json()["type"] == "hello"
+    finally:
+        api_mod._host_consentiti.clear()
+        api_mod._token = None

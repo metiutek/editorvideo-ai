@@ -283,16 +283,33 @@ def mcp_url() -> str | None:
 # serve_background() lo riempiono.
 _host_consentiti: set[str] = set()
 _LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
+# porta di `npm run dev`: il proxy di Vite per /api riscrive Host (changeOrigin)
+# ma lascia l'Origin della pagina di sviluppo
+_PORTA_SVILUPPO = 5173
+# In ascolto fuori dal loopback (--host 0.0.0.0 o un indirizzo di rete) l'API,
+# che legge e scrive file ovunque sul disco, vuole un token: chi apre l'indirizzo
+# stampato all'avvio (?token=...) riceve un cookie, gli altri della rete no.
+_token: str | None = None
+_COOKIE = "vedit_token"
 
 
 def _consenti_host(host: str) -> None:
+    global _token
     _host_consentiti.update(_LOOPBACK)
     if host not in ("0.0.0.0", "::", ""):
-        _host_consentiti.add(host)
+        _host_consentiti.add(_nome_host(host))
     else:
         # in ascolto su tutte le interfacce l'utente ha scelto la rete: il
-        # controllo sul nome non avrebbe senso
+        # controllo sul nome non avrebbe senso (lo fa il token)
         _host_consentiti.clear()
+    if _nome_host(host) not in _LOOPBACK and _token is None:
+        import secrets
+        _token = secrets.token_urlsafe(24)
+
+
+def url_con_token(url: str) -> str:
+    """L'indirizzo da aprire: con il token, se il server ne vuole uno."""
+    return f"{url}/?token={_token}" if _token else url
 
 
 def _nome_host(valore: str) -> str:
@@ -303,19 +320,55 @@ def _nome_host(valore: str) -> str:
     return valore.rsplit(":", 1)[0] if valore.count(":") == 1 else valore
 
 
+def _porta(valore: str, schema: str = "http") -> int | None:
+    """Porta di 'host:porta' (o di '[::1]:porta'); senza, quella dello schema."""
+    valore = valore.strip().lower()
+    resto = valore.split("]", 1)[1] if valore.startswith("[") else valore
+    if resto.count(":") == 1:
+        try:
+            return int(resto.rsplit(":", 1)[1])
+        except ValueError:
+            return None
+    return 443 if schema in ("https", "wss") else 80
+
+
+def _da_loopback(client) -> bool:
+    return bool(client) and client.host in ("127.0.0.1", "::1", "localhost")
+
+
+def _con_token(cookies, query) -> bool:
+    import hmac
+    dato = cookies.get(_COOKIE) or query.get("token") or ""
+    return bool(_token) and hmac.compare_digest(dato, _token)
+
+
 @app.middleware("http")
 async def _solo_locale(request: Request, call_next):
-    """Difesa da DNS rebinding e da richieste mandate da altri siti.
+    """Difesa da DNS rebinding, da richieste mandate da altri siti e dalla rete.
 
     L'API legge e scrive file ovunque sul disco (import, render, /api/file).
     Una pagina qualunque aperta nel browser puo' puntare a 127.0.0.1: con un
     dominio che si risolve in locale (rebinding) il nome nella richiesta non e'
-    il nostro, e con un form multipart l'Origin e' quella dell'altro sito.
-    Entrambe si rifiutano.
+    il nostro, e con un form multipart l'Origin e' quella dell'altro sito (anche
+    un'altra porta di localhost e' un altro sito). Entrambe si rifiutano. In
+    ascolto sulla rete serve anche il token.
     """
-    if not _da_qui(request.headers) and not _lettura_html(request):
+    if not _ammessa(request) and not _lettura_html(request):
         return JSONResponse({"detail": "richiesta non locale rifiutata"}, status_code=403)
-    return await call_next(request)
+    risposta = await call_next(request)
+    if _token and request.query_params.get("token") == _token \
+            and request.cookies.get(_COOKIE) != _token:
+        risposta.set_cookie(_COOKIE, _token, httponly=True, samesite="strict")
+    return risposta
+
+
+def _ammessa(conn) -> bool:
+    """Controllo comune a richieste http e websocket."""
+    if not _da_qui(conn.headers):
+        return False
+    if _token and not _da_loopback(conn.client):
+        return _con_token(conn.cookies, conn.query_params)
+    return True
 
 
 def _lettura_html(request: Request) -> bool:
@@ -323,25 +376,39 @@ def _lettura_html(request: Request) -> bool:
 
     Font e moduli che caricano dalla loro cartella arrivano cosi': si lasciano
     passare solo in lettura e solo sotto /api/html/, che serve file della
-    cartella della clip e nient'altro. Il controllo sul nome host resta.
+    cartella della clip e nient'altro. Il controllo sul nome host resta, e in
+    rete anche il token: l'iframe in sandbox non ha il cookie, quindi da un
+    altro computer l'anteprima delle clip html non si vede.
     """
     if request.method != "GET" or not request.url.path.startswith("/api/html/"):
         return False
     if request.headers.get("origin") != "null":
         return False
+    if _token and not _da_loopback(request.client):
+        return False
     return not _host_consentiti or _nome_host(request.headers.get("host", "")) in _host_consentiti
 
 
 def _da_qui(headers) -> bool:
-    if not _host_consentiti:
-        return True
-    if _nome_host(headers.get("host", "")) not in _host_consentiti:
+    host = headers.get("host", "")
+    if _host_consentiti and _nome_host(host) not in _host_consentiti:
         return False
     origin = headers.get("origin")
     if origin is None:
         return True     # navigazione e GET dalla stessa pagina: niente Origin
     # "null" e' l'Origin delle pagine in sandbox: non e' la nostra interfaccia
-    return _nome_host(origin.split("://", 1)[-1]) in _host_consentiti
+    schema, _, resto = origin.strip().lower().partition("://")
+    if not resto:
+        return False
+    nome, porta = _nome_host(resto), _porta(resto, schema)
+    if _host_consentiti:
+        if nome not in _host_consentiti:
+            return False
+    elif nome != _nome_host(host):
+        # in rete: stessa origine della pagina servita da qui, nient'altro
+        return False
+    # stessa porta del server: un'altra porta di localhost e' un altro sito
+    return porta == _porta(host) or (nome in _LOOPBACK and porta == _PORTA_SVILUPPO)
 
 
 # --------------------------------------------------------------------------
@@ -2746,7 +2813,7 @@ def chat(body: ChatBody) -> StreamingResponse:
 @app.websocket("/ws")
 async def ws(sock: WebSocket) -> None:
     # il middleware http non vede i websocket: stesso controllo qui
-    if not _da_qui(sock.headers):
+    if not _ammessa(sock):
         await sock.close(code=1008)
         return
     await sock.accept()
@@ -2812,10 +2879,13 @@ def serve(host: str = "127.0.0.1", port: int = 8760, project: str | None = None,
     mount_frontend()
 
     S.porta = port
-    url = f"http://{host}:{port}"
+    url = url_con_token(f"http://{host}:{port}")
     if open_browser:
         threading.Timer(1.0, lambda: figli.apri_nel_browser(url)).start()
     print(f"vedit su {url}")
+    if _token:
+        print("in ascolto sulla rete: apri l'indirizzo qui sopra, token compreso; "
+              "chi non ce l'ha viene rifiutato")
     uvicorn.run(app, host=host, port=port, log_level="warning")
 
 
@@ -2921,7 +2991,7 @@ def serve_background(store: Store | None = None, host: str = "127.0.0.1", port: 
     if not server.started:
         raise RuntimeError("the interface did not start within 15 seconds")
 
-    _background.update({"url": f"http://{host}:{port}", "host": host, "port": port,
+    _background.update({"url": url_con_token(f"http://{host}:{port}"), "host": host, "port": port,
                         "server": server, "thread": thread})
     if open_browser:
         figli.apri_nel_browser(_background["url"])
@@ -2947,4 +3017,6 @@ def stop_background() -> bool:
         thread.join(timeout=10)
     _background.clear()
     _host_consentiti.clear()
+    global _token
+    _token = None
     return True

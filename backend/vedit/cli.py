@@ -386,7 +386,9 @@ def build_parser() -> argparse.ArgumentParser:
     d.set_defaults(func=cmd_doctor)
 
     u = sub.add_parser("ui", help="avvia l'interfaccia web")
-    u.add_argument("--host", default="127.0.0.1")
+    u.add_argument("--host", default="127.0.0.1",
+                   help="fuori dal loopback (es. 0.0.0.0) l'interfaccia vuole il token "
+                        "dell'indirizzo stampato all'avvio")
     u.add_argument("--port", type=int, default=8760)
     u.add_argument("--project", help="progetto da aprire all'avvio")
     u.add_argument("--no-browser", action="store_true")

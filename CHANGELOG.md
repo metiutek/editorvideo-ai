@@ -4,6 +4,17 @@ Le voci più recenti stanno in cima.
 
 ## Non rilasciato
 
+### Sicurezza
+- **Un'altra porta di localhost e' un altro sito**: il controllo sull'Origin confrontava solo
+  il nome, quindi una pagina servita da qualunque porta locale poteva mandare form all'API
+  (caricare file, installare skill). Ora l'Origin deve avere la porta del server; resta
+  ammessa solo la 5173 di `npm run dev`.
+- **In rete serve un token**: con `vedit ui --host 0.0.0.0` (o un indirizzo di rete) ogni
+  controllo era spento e chiunque sulla rete leggeva e scriveva file sul disco. Ora l'indirizzo
+  stampato all'avvio porta `?token=...`, che diventa un cookie; senza, API, WebSocket e MCP
+  rispondono 403. Dal computer stesso non cambia niente, e l'Origin deve restare quella
+  della pagina.
+
 ### Aggiunto
 - **Codex come assistente in chat** (`codex.py`): Codex CLI con accesso ChatGPT, nessuna
   chiave API. Lavora sul progetto aperto attraverso il server MCP dell'editor, con shell e
