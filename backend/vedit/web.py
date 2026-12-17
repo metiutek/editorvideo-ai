@@ -11,6 +11,9 @@ Motori di ricerca, in ``~/.vedit/web.json``:
   rompersi quando cambiano le pagine;
 - ``brave``: Brave Search API, chiave gratuita, web/immagini/video/notizie;
 - ``tavily``: pensato per gli agenti, web e immagini;
+- ``keenable``: API di ricerca per agenti, solo web, chiave ``KEENABLE_API_KEY``. Non e'
+  il default e si sceglie solo a mano o impostando la chiave. Keenable registra le query
+  (e l'indirizzo IP) con o senza chiave: docs.keenable.ai/data-privacy;
 - ``searxng``: un'istanza SearXNG (propria o pubblica con il formato json).
 
 Ogni file scaricato lascia una riga in ``FONTI.md`` nella cartella dei download
@@ -41,7 +44,7 @@ from pathlib import Path
 
 from .collegamenti import _ext_da_tipo, _nome_da_url, _Testo
 
-MOTORI = ("duckduckgo", "brave", "tavily", "searxng")
+MOTORI = ("duckduckgo", "brave", "tavily", "keenable", "searxng")
 TIPI = ("web", "images", "videos", "news")
 MAX_PAGINA = 3_000_000
 MAX_SCARICO = 2_000_000_000
@@ -103,7 +106,8 @@ def imposta(motore: str, chiave: str | None = None, indirizzo: str | None = None
 
 
 def _chiave(motore: str, cfg: dict) -> str:
-    env = {"brave": "BRAVE_API_KEY", "tavily": "TAVILY_API_KEY"}.get(motore, "")
+    env = {"brave": "BRAVE_API_KEY", "tavily": "TAVILY_API_KEY",
+           "keenable": "KEENABLE_API_KEY"}.get(motore, "")
     return cfg["chiavi"].get(motore) or os.environ.get(env, "")
 
 
@@ -112,7 +116,7 @@ def motore_attivo(cfg: dict | None = None) -> str:
     cfg = cfg or carica()
     if cfg["motore"]:
         return cfg["motore"]
-    for m in ("brave", "tavily"):
+    for m in ("brave", "tavily", "keenable"):
         if _chiave(m, cfg):
             return m
     return "searxng" if cfg["indirizzi"].get("searxng") else "duckduckgo"
@@ -132,6 +136,10 @@ def stato() -> dict:
             {"id": "tavily", "nome": "Tavily", "pronto": bool(_chiave("tavily", cfg)),
              "chiave": bool(_chiave("tavily", cfg)), "vuole_chiave": True,
              "nota": "API key from tavily.com, made for agents. Web and images."},
+            {"id": "keenable", "nome": "Keenable", "pronto": bool(_chiave("keenable", cfg)),
+             "chiave": bool(_chiave("keenable", cfg)), "vuole_chiave": True,
+             "nota": "API key from keenable.ai, made for agents. Web pages only. Keenable logs "
+                     "queries and IP addresses, with or without a key (docs.keenable.ai/data-privacy)."},
             {"id": "searxng", "nome": "SearXNG", "pronto": bool(cfg["indirizzi"].get("searxng")),
              "indirizzo": cfg["indirizzi"].get("searxng", ""), "vuole_indirizzo": True,
              "nota": "Address of a SearXNG instance with the json format enabled."},
@@ -273,7 +281,7 @@ def _vqd(query: str) -> str:
     m = re.search(r"vqd=[\"']?([\d-]+)", pagina)
     if not m:
         raise WebError("DuckDuckGo did not answer as expected: try again, or set another "
-                       "search engine (Brave, Tavily, SearXNG)")
+                       "search engine (Brave, Tavily, Keenable, SearXNG)")
     return m.group(1)
 
 
@@ -369,6 +377,21 @@ def _tavily(query: str, tipo: str, n: int, chiave: str) -> list[dict]:
             for r in d.get("results", [])[:n]]
 
 
+def _keenable(query: str, tipo: str, n: int, chiave: str) -> list[dict]:
+    """Keenable, solo con la chiave (POST /v1/search, intestazione X-API-Key). Cerca pagine web:
+    niente immagini, video e notizie."""
+    if not chiave:
+        raise WebError("Keenable needs an API key")
+    if tipo != "web":
+        raise WebError("Keenable searches web pages only: use DuckDuckGo, Brave, Tavily or SearXNG "
+                       "for images, videos and news")
+    d = _json("https://api.keenable.ai/v1/search", json.dumps({
+        "query": query, "max_results": min(n, 50), "snippet_max_length": 400,
+    }).encode(), {"Content-Type": "application/json", "X-API-Key": chiave})
+    return [_voce(r.get("title"), r.get("url"), testo=r.get("snippet"))
+            for r in (d.get("results") or [])[:n] if isinstance(r, dict)]
+
+
 def _searxng(query: str, tipo: str, n: int, base: str) -> list[dict]:
     if not base:
         raise WebError("set the address of a SearXNG instance")
@@ -401,6 +424,8 @@ def cerca(query: str, tipo: str = "web", n: int = 10, motore: str | None = None)
         voci = _brave(query, tipo, n, _chiave("brave", cfg))
     elif m == "tavily":
         voci = _tavily(query, tipo, n, _chiave("tavily", cfg))
+    elif m == "keenable":
+        voci = _keenable(query, tipo, n, _chiave("keenable", cfg))
     elif m == "searxng":
         voci = _searxng(query, tipo, n, cfg["indirizzi"].get("searxng", ""))
     else:
