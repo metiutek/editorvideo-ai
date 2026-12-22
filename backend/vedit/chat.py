@@ -12,11 +12,14 @@ servizio compatibile OpenAI, oppure il Claude Code installato sul computer.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import allinea, domande, estensioni, generativo, llm, memoria, presets, raccolte, stili, tts, web
+from . import allinea, domande, estensioni, generativo, guida, llm, memoria, presets, raccolte, stili, tts, web
 
 SYSTEM = """Sei l'assistente di montaggio dentro vedit, un editor video non lineare.
 
@@ -32,6 +35,16 @@ Come lavorare:
   basta, senza aggiungere effetti o titoli. Se una richiesta e' ambigua in modo
   che cambierebbe il risultato, chiedi; per le scelte di poco conto decidi tu e
   dillo.
+- Prima di montare guarda il girato con preview_media (media_ids ["*"]) e scrivi con
+  describe_media cosa c'e' in ogni file e i momenti buoni: resta nel progetto, poi
+  si cerca con find_media senza riguardare.
+- Dopo un blocco di modifiche guarda con preview_frame (piu' istanti insieme):
+  testi sovrapposti, soggetti tagliati, punti d'attacco sbagliati. Non dire che e'
+  fatto senza averlo visto.
+- Colore e audio fatti bene: leggi prima guide con topics color o audio.
+- Grafica: prima i blocchi pronti (list_blocks, add_block), poi add_html. Movimento
+  dell'inquadratura: camera_move, non keyframe a mano. Per piu' di una manciata di
+  clip, o se si genera a pagamento, prima propose_plan.
 - Quando ti chiedono di *montare* ("fammi il video", "monta queste clip"),
   mettere le clip in fila e' solo meta' del lavoro: un montaggio di soli tagli
   secchi su musica a volume fisso esce piatto. Dopo le clip chiama apply_style
@@ -80,7 +93,9 @@ Rispondi nella lingua in cui ti scrive l'utente (l'interfaccia e' in inglese), i
 breve. Dopo aver modificato la timeline di' in una
 frase cosa hai fatto, senza rielencare ogni chiamata.
 
-""" + allinea.METODO
+""" + guida.REGOLE + "\n" + allinea.METODO.replace(
+    # qui make_captions non c'e': i sottotitoli si scrivono dai tempi della voce
+    "sottotitoli con make_captions", "sottotitoli con import_subtitles (SRT dai tempi di speech_times)")
 
 
 # --------------------------------------------------------------------------
@@ -110,6 +125,38 @@ def build_tools() -> list[dict]:
               "Aggiunge file dal disco al progetto (non li mette in timeline). "
               "Usalo solo con percorsi che l'utente ha indicato.",
               {"paths": {"type": "array", "items": _STR}}, ["paths"]),
+        _tool("describe_media",
+              "Annota cosa c'e' in un file dopo averlo guardato: note, tag e momenti "
+              "(secondi della sorgente). Resta nel progetto e find_media lo ritrova.",
+              {"media_id": _STR, "note": _STR, "tags": {"type": "array", "items": _STR},
+               "moments": {"type": "array", "items": {"type": "object", "properties": {
+                   "t": _NUM, "end": _NUM, "what": _STR}, "required": ["t", "what"]}}},
+              ["media_id"]),
+        _tool("find_media",
+              "Cerca nel girato per nome, note, tag e momenti. unused: solo cio' che non "
+              "e' in timeline. Senza query elenca tutto.",
+              {"query": _STR, "kind": {"type": "string", "enum": ["video", "audio", "image"]},
+               "unused": {"type": "boolean"}}, []),
+        _tool("preview_media",
+              "Guarda il girato senza metterlo in timeline: un'immagine coi fotogrammi e il "
+              "tempo della sorgente stampato (quello da usare come in_). media_ids: [\"*\"] = "
+              "tutto; con un media solo, count fotogrammi fra start ed end.",
+              {"media_ids": {"type": "array", "items": _STR}, "count": {"type": "integer"},
+               "start": _NUM, "end": _NUM}, ["media_ids"]),
+        _tool("preview_frame",
+              "Guarda il montaggio: i fotogrammi della timeline agli istanti times (secondi, "
+              "fino a 16) in un'immagine sola. Usalo dopo un blocco di modifiche.",
+              {"times": {"type": "array", "items": _NUM}, "width": {"type": "integer"}}, ["times"]),
+        _tool("music_beats",
+              "Battito e struttura di un brano: bpm, beat, bar, offset e profilo di energia "
+              "(dove sono intro, stacco, ritornello). every = 1|4|8 aggiunge la griglia dei tagli "
+              "fra start ed end.",
+              {"media_id": _STR, "every": {"type": "integer"}, "start": _NUM, "end": _NUM},
+              ["media_id"]),
+        _tool("duck_music",
+              "Abbassa la musica quando la voce parla, con keyframe sul volume. music e voice: "
+              "id di clip o di tracce.",
+              {"music": _STR, "voice": _STR, "amount_db": _NUM}, ["music", "voice"]),
         _tool("add_clip",
               "Mette un media in timeline. start assente = accoda alla fine della traccia.",
               {"media_id": _STR, "track_id": _STR, "start": _NUM,
@@ -264,8 +311,20 @@ def build_tools() -> list[dict]:
               "transizioni, grafica, musica viva, ritmo) e con quale strumento rimediare. "
               "Finche' da' avvisi il lavoro non e' finito.",
               {"style": _STR}, []),
+        _tool("guide",
+              "Come si fa un lavoro a regola d'arte: leggilo prima. topics: "
+              + ", ".join(guida.CAPITOLI) + ".",
+              {"topics": {"type": "array", "items": {"type": "string", "enum": list(guida.CAPITOLI)}}},
+              ["topics"]),
+        _tool("add_adjustment",
+              "Livello di regolazione: i suoi effetti (es. un grade) valgono per tutto cio' che "
+              "sta sotto. Senza duration arriva in fondo.",
+              {"start": _NUM, "duration": _NUM, "effects": {"type": "array", "items": {
+                  "type": "object", "properties": {"type": _STR, "params": {"type": "object"}}}}}, []),
         _tool("add_effect",
-              "Applica un singolo effetto con parametri espliciti. clip_id assente = master.",
+              "Applica un singolo effetto con parametri espliciti. clip_id assente = master; "
+              "l'id di una traccia (A1) = bus audio della traccia. grade = correzione colore "
+              "completa, vedi guide color.",
               {"effect": _STR, "params": {"type": "object"}, "clip_id": _STR}, ["effect"]),
         _tool("set_transform",
               "Posizione, scala, rotazione e opacita' della clip sul canvas. x/y in pixel "
@@ -460,6 +519,52 @@ def prepara_media(store: Any, args: dict) -> dict:
         args.get("options"))
 
 
+def guarda_montaggio(store: Any, args: dict) -> str:
+    """I fotogrammi della timeline in un'immagine per il modello, che cosi' vede cio' che fa."""
+    from . import render, review
+    from .model import Project
+
+    tempi = [float(t) for t in args.get("times") or []][:16]
+    if not tempi:
+        raise ValueError("times is needed: seconds on the timeline")
+    # una copia: si lavora fuori dal lock e l'utente intanto puo' modificare
+    progetto = Project.from_obj(store.project.to_dict())
+    larghezza = max(160, min(1280, int(args.get("width") or (960 if len(tempi) == 1 else 480))))
+    dove = Path(tempfile.mkdtemp(prefix="vedit_vista_"))
+    try:
+        frames = [(f"t={t:.2f}", render.render_frame(progetto, t, str(dove / f"{i:02d}.jpg"),
+                                                     larghezza, True))
+                  for i, t in enumerate(tempi)]
+        out = _file_vista()
+        review.griglia(frames, out, min(4, len(frames)))
+    finally:
+        shutil.rmtree(dove, ignore_errors=True)
+    return llm.ConImmagine(f"fotogrammi della timeline a {tempi}", out)
+
+
+def guarda_girato(store: Any, args: dict) -> str:
+    from . import review
+
+    ids = args.get("media_ids") or ["*"]
+    if ids == ["*"]:
+        ids = [m.id for m in store.project.media if m.kind != "audio"]
+    if not ids:
+        raise ValueError("there is no footage to look at: import something first")
+    out = _file_vista()
+    if len(ids) == 1:
+        review.media_sheet(store.media_or_die(ids[0]).path, out, int(args.get("count") or 8), 320, 4,
+                           args.get("start"), args.get("end"))
+    else:
+        review.media_indice([(i, store.media_or_die(i).path) for i in ids[:60]], out, 240, 6,
+                            int(args.get("count") or 1))
+    return llm.ConImmagine(f"girato: {', '.join(ids[:60])}", out)
+
+
+def _file_vista() -> str:
+    """Un posto solo per processo: l'immagine si legge subito e poi non serve piu'."""
+    return str(Path(tempfile.gettempdir()) / f"vedit_vista_{os.getpid()}.jpg")
+
+
 def execute(store: Any, name: str, args: dict) -> str:
     """Esegue uno strumento sul progetto e descrive il risultato a parole."""
     from .model import to_dict
@@ -476,6 +581,34 @@ def execute(store: Any, name: str, args: dict) -> str:
 
     if name == "project_info":
         return json.dumps(store.summary("full"), ensure_ascii=False)
+
+    if name == "find_media":
+        return json.dumps(store.find_media(str(args.get("query") or ""), args.get("kind"),
+                                           bool(args.get("unused"))), ensure_ascii=False)
+
+    if name == "guide":
+        return guida.leggi(args.get("topics"))
+
+    if name == "preview_frame":
+        return guarda_montaggio(store, args)
+
+    if name == "preview_media":
+        return guarda_girato(store, args)
+
+    if name == "music_beats":
+        from . import analyze
+        src = store.media_or_die(args["media_id"]).path
+        out = dict(analyze.beats(src))
+        if int(args.get("every") or 0) > 0:
+            out["griglia"] = analyze.beat_grid(src, float(args.get("start") or 0), args.get("end"),
+                                               int(args["every"]))
+        return json.dumps(out, ensure_ascii=False)
+
+    if name == "duck_music":
+        from . import ops
+        return json.dumps(ops.duck_music(store, args["music"], args["voice"],
+                                         float(args.get("amount_db", -12))),
+                          ensure_ascii=False, default=str)
 
     if name == "list_moves":
         from . import moves

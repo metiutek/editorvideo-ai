@@ -24,8 +24,10 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import effects as fx
+from . import ffmpeg
 from . import keyframes as kf
 from .model import Clip, Media, Project, Track
+from .probe import HDR
 
 DEFAULT_FONTS = (
     "C:/Windows/Fonts/arial.ttf",
@@ -81,6 +83,7 @@ class CompileOptions:
     # metodo di decodifica accelerata gia' verificato ("" = decodifica software).
     # Mai "auto": la scelta la fa hw.detect() provandola davvero.
     hwaccel: str = ""
+    profondo: bool = False  # 10 bit dall'ingresso all'uscita (render._profondo)
     stab_files: dict = field(default_factory=dict)  # clip_id -> file .trf di vidstab
     # clip_id -> (file .mov con alpha, tempo del suo primo fotogramma): le clip
     # html fotografate da htmlclip.prepare. Il grafo resta puro, il browser no.
@@ -119,6 +122,11 @@ def _atempo_chain(speed: float) -> list[str]:
         s /= 0.5
     out.append(f"atempo={n(s)}")
     return out
+
+
+def _con_bus(track: Track) -> bool:
+    """La traccia ha effetti suoi: volume e instradamento si applicano dopo di quelli."""
+    return any(e.enabled for e in track.effects)
 
 
 def _simple_ramp(value) -> tuple[str, float, float] | None:
@@ -222,6 +230,10 @@ class _Builder:
         self.sr = int(s.sample_rate)
         # layout del mix: stereo, oppure 5.1 con le tracce instradate (Track.surround)
         self.layout = "5.1" if getattr(s, "audio_layout", "stereo") == "5.1" else "stereo"
+        # formati di lavoro: con alpha, opaco, e come li chiama overlay. A 10 bit anche il
+        # colore a mezza misura solo in orizzontale (4:2:2), come ProRes e DNxHR
+        self.fa, self.fo, self.fv = (("yuva422p10le", "yuv422p10le", "yuv422p10") if opts.profondo
+                                     else ("yuva420p", "yuv420p", "yuv420"))
         self.inputs: list[str] = []
         self.chains: list[str] = []
         self.warnings: list[str] = []
@@ -271,19 +283,21 @@ class _Builder:
         return self.add_input(args)
 
     # -- catena video di una clip ---------------------------------------
-    def video_clip(self, clip: Clip, track: Track) -> str | None:
+    def video_clip(self, clip: Clip, track: Track, sotto: str | None = None) -> str | None:
         """Ritorna l'etichetta del flusso pronto per l'overlay sul canvas."""
         media = self.p.media_by_id(clip.media) if clip.media else None
         ctx = fx.Ctx(width=self.w, height=self.h, fps=self.fps, sample_rate=self.sr,
                      tvar="t", duration=clip.duration, scale=self.scale,
                      offset=clip_offset(clip),
-                     extra={"clip": clip.id, "trf": self.o.stab_files.get(clip.id)})
+                     profondo=self.o.profondo,
+                     extra={"clip": clip.id, "trf": self.o.stab_files.get(clip.id),
+                            "pieno": bool(media and media.full_range)})
 
         f: list[str] = []
         if clip.type == "html":
             got = self.o.html_files.get(clip.id)
             if not got:
-                self.warnings.append(f"clip {clip.id}: html non rasterizzato, esclusa dal render")
+                self.warnings.append(f"clip {clip.id}: html not drawn, left out of the render")
                 return None
             path, t0 = got
             # nei segmenti l'attacco (in_) e' gia' avanzato della parte tagliata;
@@ -305,6 +319,9 @@ class _Builder:
             # un export): scale passa senza lavoro quando la misura e' gia' quella
             f += ["setpts=PTS-STARTPTS", f"fps={n(self.fps)}",
                   f"scale={self.w}:{self.h}:flags=bicubic"]
+        elif clip.type == "adjust":
+            src = sotto
+            f += [f"trim={n(clip.start)}:{n(clip.start + clip_visible(clip))}", "setpts=PTS-STARTPTS"]
         elif clip.type == "media":
             if media is None or not media.has_video:
                 return None
@@ -314,7 +331,7 @@ class _Builder:
                 f.append("reverse")
                 if clip.duration > 20:
                     self.warnings.append(
-                        f"clip {clip.id}: reverse su {clip.duration:.0f}s tiene tutti i frame in RAM"
+                        f"clip {clip.id}: reverse over {clip.duration:.0f}s keeps every frame in memory"
                     )
             f.append("setpts=PTS-STARTPTS")
             if abs(clip.speed - 1.0) > 1e-6:
@@ -329,7 +346,7 @@ class _Builder:
             else:  # text
                 gen = f"color=c=black@0:s={self.w}x{self.h}:r={n(self.fps)}:d={n(dur)}"
             f.append(gen)
-            f.append("format=yuva420p")
+            f.append(f"format={self.fa}")
             if clip.type == "text":
                 f.append(self._drawtext(clip, ctx))
 
@@ -344,6 +361,7 @@ class _Builder:
         # inquadratura sul canvas
         if clip.type == "media":
             f.extend(self._fit(clip, media))
+            f.extend(self._sdr(clip, media))
         f.append("setsar=1")
 
         # effetti video della clip
@@ -352,7 +370,7 @@ class _Builder:
         f.extend(fx.build_chain(clip.effects, ctx, "video"))
 
         # trasformazioni
-        f.append("format=yuva420p")
+        f.append(f"format={self.fa}")
         f.extend(self._scale_transform(clip))
         f.extend(self._rotate(clip))
         f.extend(self._opacity(clip))
@@ -392,7 +410,7 @@ class _Builder:
             return None
         path = str((e.params or {}).get("file") or "")
         if not path or not Path(path).exists():
-            self.warnings.append(f"clip {clip.id}: maschera di scontorno mancante, ignorata")
+            self.warnings.append(f"clip {clip.id}: cut-out mask missing, ignored")
             return None
         p = e.params or {}
         args: list[str] = []
@@ -423,6 +441,26 @@ class _Builder:
             f.append("negate")
         return self.chain(f"{idx}:v", f, self.label("mt"))
 
+    def _sdr(self, clip: Clip, media: Media) -> list[str]:
+        """Porta una ripresa HDR (HLG, HDR10) ai colori normali del video in uscita.
+
+        Letti come SDR quei valori escono slavati e grigi. Dopo l'inquadratura,
+        cosi' il conto in virgola mobile si fa sui pixel che servono.
+        """
+        if not media.hdr or media.hdr not in HDR:
+            return []
+        if not {"zscale", "tonemap"} <= ffmpeg.filters():
+            self.warnings.append(f"clip {clip.id}: HDR footage, but this ffmpeg cannot convert it "
+                                 "(zscale and tonemap filters missing): colours will look washed out")
+            return []
+        return [
+            # la sorgente si dichiara: scale e pad possono perdere i tag per strada
+            f"setparams=color_primaries=bt2020:color_trc={media.hdr}:colorspace=bt2020nc:range=tv",
+            "format=yuv420p10le", "zscale=t=linear:npl=203", "format=gbrpf32le",
+            "zscale=p=bt709", "tonemap=mobius:param=0.3:desat=0",
+            "zscale=t=bt709:m=bt709:r=tv", f"format={self.fa}",
+        ]
+
     def _fit(self, clip: Clip, media: Media) -> list[str]:
         w, h = self.w, self.h
         mode = clip.fit
@@ -440,7 +478,7 @@ class _Builder:
             ]
         return [  # contain
             f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=bicubic",
-            "format=yuva420p",
+            f"format={self.fa}",
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black@0",
         ]
 
@@ -466,14 +504,14 @@ class _Builder:
             dim = "max(2,trunc({}*clip({},0.001,10)/2)*2)"
             return [f"scale=w={fx.quoted(dim.format('iw', expr))}"
                     f":h={fx.quoted(dim.format('ih', expr))}:eval=frame:flags=bicubic",
-                    "format=yuva420p"]
+                    f"format={self.fa}"]
 
         # zoom animato: zoompan non scende sotto 1, quindi pre-ingrandiamo il
         # canvas di K e chiediamo zoom = K*s(t), che a video vale esattamente s(t).
         k = 1.0 if smin >= 1.0 else min(MAX_PREPAD, 1.0 / max(smin, 1e-3))
         if smin < 1.0 / MAX_PREPAD:
             self.warnings.append(
-                f"clip {clip.id}: scala animata sotto {1 / MAX_PREPAD:.2f} limitata a {1 / MAX_PREPAD:.2f}"
+                f"clip {clip.id}: animated scale below {1 / MAX_PREPAD:.2f} limited to {1 / MAX_PREPAD:.2f}"
             )
         # zoompan non espone il tempo: con d=1 vale un frame in uscita per frame
         # in ingresso, quindi il tempo e' il numero di frame diviso gli fps.
@@ -508,9 +546,9 @@ class _Builder:
         off = clip_offset(clip)
         if off > 0:
             out.append(f"setpts=PTS-STARTPTS+{n(off)}/TB")
-        out.append("format=yuva420p")
+        out.append(f"format={self.fa}")
         if k * smax > 10:
-            self.warnings.append(f"clip {clip.id}: scala massima {smax:.2f} oltre il limite di zoompan (10x)")
+            self.warnings.append(f"clip {clip.id}: maximum scale {smax:.2f} is over the 10x limit")
         return out
 
     def _rotate(self, clip: Clip) -> list[str]:
@@ -541,7 +579,7 @@ class _Builder:
         # opacita' animata generica: geq sul solo piano alpha.
         # In geq la variabile temporale si chiama T, non t.
         expr = kf.expr(op, "T", 1.0)
-        self.warnings.append(f"clip {clip.id}: opacita' animata usa geq, render piu' lento")
+        self.warnings.append(f"clip {clip.id}: complex opacity animation, slower render")
         return [
             "geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':"
             f"a='alpha(X,Y)*clip({expr},0,1)'"
@@ -604,7 +642,7 @@ class _Builder:
         if font:
             args.append(f"fontfile='{fx.esc_path(font)}'")
         else:
-            self.warnings.append("nessun font trovato: drawtext potrebbe fallire")
+            self.warnings.append("no font found: text may fail")
 
         # il testo passa da file: niente problemi di escape con apici, due punti,
         # virgole, percentuali o a capo
@@ -651,10 +689,12 @@ class _Builder:
         bg = self.p.settings.background or "black"
         base = self.label("bg")
         self.chains.append(
-            f"color=c={bg}:s={self.w}x{self.h}:r={n(self.fps)}:d={n(duration)},format=yuv420p[{base}]"
+            f"color=c={bg}:s={self.w}x{self.h}:r={n(self.fps)}:d={n(duration)},format={self.fo}[{base}]"
         )
 
         drawn = 0
+        # overlay compone a 8 bit se non gli si dice altro
+        piano = f":format={self.fv}" if self.o.profondo else ""
         # live_tracks applica nascosto e solo: quello che resta e' esattamente
         # cio' che si compone, dal basso verso l'alto
         for track in self.p.live_tracks("video"):
@@ -668,7 +708,13 @@ class _Builder:
                                key=lambda c: (c.type in GRAFICA, -clip_origin(c))):
                 if not clip.enabled or clip.duration <= 0:
                     continue
-                lab = self.video_clip(clip, track)
+                sotto = None
+                if clip.type == "adjust":
+                    # il livello di regolazione lavora su quello che c'e' gia' composto
+                    base2, sotto = self.label("adb"), self.label("adj")
+                    self.chains.append(f"[{base}]split[{base2}][{sotto}]")
+                    base = base2
+                lab = self.video_clip(clip, track, sotto)
                 if lab is None:
                     continue
                 out = self.label("ov")
@@ -690,17 +736,17 @@ class _Builder:
                 if modo:
                     base = self._blend(base, lab, pos, modo, duration, out)
                 else:
-                    self.chains.append(f"[{base}][{lab}]overlay={pos}[{out}]")
+                    self.chains.append(f"[{base}][{lab}]overlay={pos}{piano}[{out}]")
                     base = out
                 drawn += 1
 
         inizio = getattr(self.p, "_slice_start", 0.0)
         tail = fx.build_chain(self.p.master.effects, fx.Ctx(
             width=self.w, height=self.h, fps=self.fps, sample_rate=self.sr,
-            duration=duration, scale=self.scale, offset=inizio), "video")
+            duration=duration, scale=self.scale, offset=inizio, profondo=self.o.profondo), "video")
         if tail and inizio > 1e-9:
             tail = [f"setpts=PTS+{n(inizio)}/TB", *tail, "setpts=PTS-STARTPTS"]
-        tail.append("format=yuv420p")
+        tail.append(f"format={self.fo}")
         out = self.label("vout")
         self.chain(base, tail, out)
         return out
@@ -716,6 +762,24 @@ class _Builder:
         """
         tela, posata, p1, p2, b1, b2 = (self.label(x) for x in ("bt", "bp", "bq", "br", "bb", "bc"))
         pc, bc, fuso, alfa, mascherato = (self.label(x) for x in ("bx", "by", "bz", "ba", "bm"))
+        if self.o.profondo:
+            # A 10 bit overlay sbaglia l'alpha quando anche lo sfondo e' trasparente (un
+            # 80% diventa 20%): colore e maschera si posano separati su fondi opachi.
+            self.chains += [
+                f"[{base}]split[{b1}][{tela}]",
+                # il formato va detto prima di sdoppiare: se no ffmpeg ne sceglie uno
+                # senza alpha, che al primo ramo basta, e l'opacita' sparisce
+                f"[{lab}]format={self.fa},split[{p1}][{p2}]",
+                f"[{p1}]format={self.fo}[{pc}]",
+                f"[{tela}][{pc}]overlay={pos}:format={self.fv},format=gbrp10le[{posata}]",
+                f"[{p2}]format={self.fa},alphaextract,format={self.fo}[{alfa}]",
+                f"color=c=black:s={self.w}x{self.h}:r={n(self.fps)}:d={n(duration)},format={self.fo}[{mascherato}n]",
+                f"[{mascherato}n][{alfa}]overlay={pos}:format={self.fv},format=gbrp10le[{mascherato}]",
+                f"[{b1}]format=gbrp10le,split[{bc}][{bc}d]",
+                f"[{bc}][{posata}]blend=all_mode={modo}[{fuso}]",
+                f"[{bc}d][{fuso}][{mascherato}]maskedmerge,format={self.fo}[{out}]",
+            ]
+            return out
         self.chains += [
             f"color=c=black@0:s={self.w}x{self.h}:r={n(self.fps)}:d={n(duration)},format=yuva420p[{tela}]",
             f"[{tela}][{lab}]overlay={pos}:format=yuv420[{posata}]",
@@ -777,7 +841,7 @@ class _Builder:
             f.append(f"volume=volume={fx.quoted(tvol)}:eval=frame")
         else:
             tv = float(kf.sample(track.volume, 0, 1.0))
-            if abs(tv - 1.0) > 1e-6:
+            if abs(tv - 1.0) > 1e-6 and not _con_bus(track):
                 f.append(f"volume={n(tv)}")
 
         pan = float(kf.sample(clip.audio.pan, 0, 0.0))
@@ -789,7 +853,7 @@ class _Builder:
         ctx = fx.Ctx(width=self.w, height=self.h, fps=self.fps, sample_rate=self.sr,
                      tvar="t", duration=clip.duration, scale=self.scale)
         f.extend(fx.build_chain(clip.effects, ctx, "audio"))
-        if self.layout == "5.1":
+        if self.layout == "5.1" and not _con_bus(track):
             # effetti e pan lavorano in stereo come sempre; poi la traccia va al suo posto
             f.extend(_instrada_51(getattr(track, "surround", "front")))
 
@@ -826,6 +890,20 @@ class _Builder:
             ins = "".join(f"[{l}]" for l in labels)
             self.chains.append(f"{ins}amix=inputs={len(labels)}:duration=longest:normalize=0"
                                f":dropout_transition=0[{out}]")
+        return out
+
+    def _bus(self, track: Track, labels: list[str], duration: float) -> str:
+        """Le clip della traccia insieme, poi i suoi effetti, poi il fader (come in un mixer)."""
+        ctx = fx.Ctx(width=self.w, height=self.h, fps=self.fps, sample_rate=self.sr,
+                     duration=duration, scale=self.scale)
+        f = fx.build_chain(track.effects, ctx, "audio")
+        # un volume animato resta sulle clip: i suoi keyframe contano dal loro inizio
+        if not kf.is_kf(track.volume) and abs(float(kf.sample(track.volume, 0, 1.0)) - 1.0) > 1e-6:
+            f.append(f"volume={n(float(kf.sample(track.volume, 0, 1.0)))}")
+        if self.layout == "5.1":
+            f.extend(_instrada_51(getattr(track, "surround", "front")))
+        out = self.label("bus")
+        self.chain(self._submix(labels), f or ["anull"], out)
         return out
 
     def _sidechain(self, per_traccia: dict[str, list[str]]) -> list[str] | None:
@@ -887,6 +965,10 @@ class _Builder:
         if not labels:
             return None
 
+        for track in sources:
+            if track.id in per_traccia and _con_bus(track):
+                per_traccia[track.id] = [self._bus(track, per_traccia[track.id], duration)]
+        labels = [lab for labs in per_traccia.values() for lab in labs]
         labels = self._sidechain(per_traccia) or labels
         mixed = self.label("amix")
         if len(labels) == 1:

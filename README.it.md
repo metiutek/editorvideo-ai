@@ -502,19 +502,40 @@ Il render finale usa **sempre gli originali**, mai i proxy.
 
 ## Scorciatoie da tastiera
 
+Con `?` nell'editor si apre l'elenco completo, con la ricerca. Su Mac `Ctrl` è `Cmd`.
+
 | Tasto | Azione |
 |---|---|
 | `spazio` | play / pausa |
+| `J` `K` `L` | indietro di un secondo / ferma / play (ancora: 2x, 4x, 8x); con `K` tenuto, `J` e `L` vanno di un fotogramma |
 | `←` `→` | un fotogramma (con `shift`: un secondo) |
+| `↑` `↓` | taglio precedente / successivo |
 | `Home` / `Fine` | inizio / fine |
-| `S` | taglia alla testina |
-| `Canc` | elimina la clip (con `shift`: chiude il buco) |
-| `Ctrl+Z` / `Ctrl+Y` | annulla / ripeti |
-| `+` `-` | zoom della timeline |
-| `J` `K` `L` | indietro di un secondo / ferma / play; con `K` tenuto, `J` e `L` vanno di un fotogramma |
+| `F` | monitor a schermo intero |
+| `Ctrl+C` `Ctrl+X` `Ctrl+V` | copia / taglia / incolla alla testina, anche in un altro progetto (la clip tagliata resta sbiadita al suo posto finché non si incolla) |
+| `Ctrl+Shift+V` | incolla e sposta in avanti il resto |
+| `Ctrl+Alt+V` | incolla attributi (effetti, posizione, audio, dissolvenze) |
+| `Ctrl+D` | duplica |
+| `Ctrl+A` / `Esc` | seleziona tutto / niente |
+| `S` (o `Ctrl+K`) | taglia alla testina; con `shift`, tutte le tracce |
+| `Canc` | elimina la selezione (con `shift`: chiude il buco) |
 | `Q` / `W` | ripple della clip selezionata fino alla testina: toglie la testa / la coda e chiude il buco |
+| `Alt+←` `Alt+→` | sposta la selezione di un fotogramma (con `shift`: dieci) |
+| `Alt+↑` `Alt+↓` | porta la selezione sulla traccia sopra / sotto |
 | `,` `.` | slip di un fotogramma (con `shift`: dieci) |
 | `Ctrl+←` `Ctrl+→` | slide di un fotogramma (con `shift`: dieci) |
+| `Ctrl+L` / `Shift+E` | collega o scollega video e audio / accende o spegne le clip |
+| `T` / `Shift+D` | titolo alla testina / dissolvenza |
+| `I` `O` / `Alt+X` | segna attacco e stacco / li toglie; `Shift+Canc` senza selezione toglie il tratto |
+| `M` / `Shift+M` | marker alla testina / marker successivo |
+| `+` `-` / `Shift+Z` | zoom della timeline / tutto a vista |
+| `N` | aggancio acceso / spento |
+| `Ctrl+Z` / `Ctrl+Y` | annulla / ripeti |
+| `Ctrl+S` `Ctrl+O` `Ctrl+I` `Ctrl+E` | salva / apri / importa / esporta |
+
+`Ctrl` o `shift` + clic aggiunge una clip alla selezione, trascinando sul vuoto si disegna un
+riquadro di selezione, il tasto destro apre un menu, `Ctrl` + rotella ingrandisce dove sta il
+puntatore.
 
 Trascinando in timeline: un bordo con `shift` fa il **ripple** (il seguito della traccia
 segue), con `Ctrl` il **roll** (sposta il taglio con la clip vicina); la clip con `Ctrl` fa lo
@@ -624,6 +645,14 @@ pixelate, vignettatura, grana, glow, stabilizzazione, e **modalità di fusione**
 (screen, add, multiply, overlay, soft/hard light, darken, lighten, difference, exclusion,
 dodge, burn).
 
+**Correzione colore** — un effetto solo, `grade`: ruote lift/gamma/gain/offset, curve RGB e per
+tinta, selezione di un colore, finestra ellittica o rettangolare che può seguire un soggetto, e
+ingresso per i log delle camere (S-Log3, V-Log, LogC3, Canon Log 3, F-Log2, N-Log, Apple Log). Un
+**livello di regolazione** (Shift+T, `add_adjustment`) corregge tutto ciò che ha sotto. Il render
+passa a **10 bit** quando il girato o la correzione lo chiedono; HEVC, AV1 e ProRes li tengono nel
+file. Restano a 8 bit i movimenti con scala animata, `color` e `vignette`. Niente grafo a nodi,
+uscita HDR, tracciamento planare o di camera 3D.
+
 **Effetti speciali** — glitch a raffiche (ripetibile: stesso seed, stessi fotogrammi colpiti),
 aberrazione cromatica, distorsioni (onda, increspatura, vortice, rigonfiamento), obiettivo
 fisheye o a cuscino, tremolio di camera che non scopre mai i bordi, **rotazione 3D** della clip
@@ -652,7 +681,8 @@ legge la timeline e dice quando un montaggio è solo tagli — niente movimento,
 o automazione della musica — e con quale strumento rimediare. L'agente può anche **creare
 stili** da solo con `create_style`: una guida scritta più una ricetta (look, movimento,
 transizioni, curva della musica, accenti) che finisce nel tuo menu stili e che `apply_style`
-esegue davvero. `preview_media` fa guardare il
+esegue davvero. `describe_media` annota cosa si vede in ogni file e `find_media` lo ritrova.
+`preview_media` fa guardare il
 girato importato senza metterlo in timeline.
 
 **Grafica animata in HTML** — `add_html` mette in traccia un documento HTML/CSS/JS come una
@@ -667,7 +697,8 @@ esce.
 
 **Audio** — guadagno in dB (animabile), pan, dissolvenze, equalizzatore a 3 bande ed
 **equalizzatore parametrico** (fino a dieci bande — campana, scaffali, passa-alto e passa-basso,
-notch — con la curva da trascinare), compressore, **compressore sidechain** (la musica si
+notch — con la curva da trascinare), compressore, multibanda, saturazione a nastro, larghezza
+stereo, effetti su una traccia intera (FX nel mixer), **compressore sidechain** (la musica si
 abbassa da sola quando parla la voce), limiter, riduzione rumore, gate, **de-esser**, riverbero,
 eco, pitch shift, normalizzazione dinamica, normalizzazione EBU R128 a due passaggi sul mix e
 **plugin VST3/AU** tramite pedalboard (scegli un plugin installato e regoli i suoi parametri nel

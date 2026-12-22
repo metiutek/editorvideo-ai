@@ -25,9 +25,7 @@ export async function copiaTesto(testo) {
     area.style.opacity = '0'
     document.body.appendChild(area)
     area.select()
-    const ok = document.execCommand('copy')
-    area.remove()
-    return ok
+    try { return document.execCommand('copy') } catch { return false } finally { area.remove() }
   }
 }
 
@@ -48,41 +46,48 @@ export function CopiaErrore({ testo }) {
 
 export function Modal({ title, children, onClose, actions, narrow, wide }) {
   const box = useRef(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
 
   useEffect(() => {
     const prev = document.activeElement
-    const focusables = () => box.current?.querySelectorAll(
-      'button:not(:disabled), input:not(:disabled), select, textarea, [tabindex]:not([tabindex="-1"])'
-    ) || []
-    // primo campo di testo se c'e', altrimenti il primo comando
-    const first = box.current?.querySelector('input:not([type=checkbox]), textarea')
-      || focusables()[0]
-    first?.focus()
+    const focusables = () => [...box.current.querySelectorAll(
+      'button, input, select, textarea, a[href], [tabindex]'
+    )].filter((el) => el.tabIndex >= 0 && !el.matches(':disabled, input[type=hidden]')
+      && !el.closest('[hidden], [inert], [aria-hidden=true]'))
+    const fields = focusables()
+    const first = fields.find((el) => el.matches('input:not([type=checkbox]), textarea'))
+    if (!box.current.contains(prev)) (first || fields[0] || box.current).focus()
 
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); return }
+      if (e.isComposing || e.defaultPrevented || !box.current) return
+      const dialogs = document.querySelectorAll('.overlay .dialog')
+      if (dialogs[dialogs.length - 1] !== box.current) return
+      if (e.key === 'Escape') { e.preventDefault(); closeRef.current(); return }
       if (e.key !== 'Tab') return
-      const f = [...focusables()]
-      if (!f.length) return
+      const f = focusables()
+      if (!f.length) { e.preventDefault(); box.current.focus(); return }
       const i = f.indexOf(document.activeElement)
       if (e.shiftKey && (i <= 0)) { e.preventDefault(); f[f.length - 1].focus() }
-      else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus() }
+      else if (!e.shiftKey && (i < 0 || i === f.length - 1)) { e.preventDefault(); f[0].focus() }
     }
-    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('keydown', onKey)
     // Il fuoco torna dove stava, ma *dopo* che il tasto che ha chiuso la
     // finestra ha finito il suo giro: con Invio in un campo la finestra si
     // chiude a keydown, il fuoco tornava sul pulsante "nuovo" e il keypress
     // dello stesso Invio lo premeva, riaprendo la finestra appena chiusa.
     return () => {
-      window.removeEventListener('keydown', onKey, true)
-      setTimeout(() => prev?.focus?.(), 0)
+      window.removeEventListener('keydown', onKey)
+      setTimeout(() => {
+        if (document.activeElement === document.body && prev?.isConnected) prev.focus()
+      }, 0)
     }
-  }, [onClose])
+  }, [])
 
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`dialog ${narrow ? 'narrow' : ''} ${wide ? 'wide' : ''}`} ref={box}
-        role="dialog" aria-modal="true" aria-label={title}>
+        role="dialog" tabIndex={-1} aria-modal="true" aria-label={title}>
         <h3>{title}</h3>
         <div className="body">{children}</div>
         <div className="foot">{actions}</div>
@@ -132,9 +137,25 @@ export function FileBrowser({
   const [err, setErr] = useState(null)
   const [scritto, setScritto] = useState(null)   // percorso in scrittura, null = non attivo
 
-  const load = (path) => api.browse(path).then((d) => {
-    setCwd(d); setErr(null); setScritto(null); ricordaCartella(memoria, d.path)
-  }).catch((e) => setErr(e.message))
+  const richiesta = useRef(0)
+  const [loading, setLoading] = useState(true)
+  const load = async (path) => {
+    const id = ++richiesta.current
+    setLoading(true)
+    setErr(null)
+    try {
+      const d = await api.browse(path)
+      if (id !== richiesta.current) return
+      setPicked([])
+      setCwd(d)
+      setScritto(null)
+      ricordaCartella(memoria, d.path)
+    } catch (e) {
+      if (id === richiesta.current) setErr(e.message)
+    } finally {
+      if (id === richiesta.current) setLoading(false)
+    }
+  }
   useEffect(() => { load(startPath || cartellaRicordata(memoria) || undefined) }, [])
 
   const files = (cwd?.files || []).filter((f) => (filter ? filter(f.name) : true))
@@ -149,22 +170,22 @@ export function FileBrowser({
         <span className="hint">{picked.length ? `${picked.length} selected` : ''}</span>
         <span className="spacer" />
         <button onClick={onClose}>cancel</button>
-        {!cartella && multiple && files.length > 1 && (
+        {!loading && !cartella && multiple && files.length > 1 && (
           <button title="Select every file in this folder"
             onClick={() => setPicked(files.map((f) => f.path))}>all ({files.length})</button>
         )}
         {onPickFolder && (
           // la scheda di una camera, la cartella di un girato: tutto, sottocartelle
           // comprese, usato dove sta e senza copiarlo
-          <button disabled={!cwd || cwd.path === '::dischi'}
+          <button disabled={loading || !cwd || cwd.path === '::dischi'}
             title="Import every media file in this folder and its subfolders, without copying them"
             onClick={() => { onPickFolder(cwd.path); onClose() }}>import folder</button>
         )}
         {cartella ? (
-          <button className="primary" disabled={!cwd || cwd.path === '::dischi'} onClick={() => scegli([cwd.path])}>
+          <button className="primary" disabled={loading || !cwd || cwd.path === '::dischi'} onClick={() => scegli([cwd.path])}>
             use this folder</button>
         ) : (
-          <button className="primary" disabled={!picked.length}
+          <button className="primary" disabled={loading || !picked.length}
             onClick={() => scegli(picked)}>confirm</button>
         )}
       </>}
@@ -180,7 +201,7 @@ export function FileBrowser({
         }}
         onBlur={() => setScritto(null)}
       />
-      <div className="browser">
+      <div className="browser" aria-busy={loading}>
         {recenti?.length > 0 && !picked.length && (
           <>
             <div className="item hint" style={{ cursor: 'default' }}>recent projects</div>
@@ -209,15 +230,15 @@ export function FileBrowser({
           <div className={`item ${picked.includes(f.path) ? 'picked' : ''}`} key={f.path}
             // scegliendo una cartella i file si vedono ma non si selezionano
             style={cartella ? { opacity: .6, cursor: 'default' } : undefined}
-            onClick={() => !cartella && toggle(f.path)}
-            onDoubleClick={() => !cartella && scegli([f.path])}>
+            onClick={() => !loading && !cartella && toggle(f.path)}
+            onDoubleClick={() => !loading && !cartella && scegli([f.path])}>
             <Icon name="video" /> {f.name}
             <span className="spacer" style={{ flex: 1 }} />
             <span className="hint">{(f.size / 1e6).toFixed(1)} MB</span>
           </div>
         ))}
-        {!cwd && <div className="item hint">loading…</div>}
-        {cwd && !files.length && !cwd.dirs?.length && (
+        {loading && <div role="status" className="item hint">loading…</div>}
+        {!loading && cwd && !files.length && !cwd.dirs?.length && (
           <div className="item hint">empty folder</div>
         )}
       </div>
@@ -378,7 +399,14 @@ const PROFILI = {
  * Esporta. Il file di uscita viene proposto accanto al progetto, con il suo
  * nome: si preme "esporta" e basta, il percorso si cambia solo se si vuole.
  */
-export function RenderDialog({ project, path, job, onStart, onClose, onTimeline, onSottotitoli }) {
+/** Quanto manca all'export, stimato dal passo tenuto finora. */
+const mancano = ({ percent, elapsed }) => {
+  if (!(percent > 3) || !(elapsed > 3)) return ''
+  const s = Math.round((elapsed / percent) * (100 - percent))
+  return s < 60 ? ` · about ${s}s left` : ` · about ${Math.round(s / 60)} min left`
+}
+
+export function RenderDialog({ project, path, job, onStart, onClose, onTimeline, onSottotitoli, onAnnulla, tratto }) {
   const proposto = (codec) => {
     if (!path) return ''
     const base = path.replace(/\.json$/i, '')
@@ -389,9 +417,10 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
   const [quality, setQuality] = useState('high')
   const [codec, setCodec] = useState('h264')
   const [formato, setFormato] = useState('progetto')
-  const [range, setRange] = useState(false)
-  const [start, setStart] = useState(0)
-  const [end, setEnd] = useState(project?.duration || 0)
+  const [range, setRange] = useState(!!tratto)      // con attacco e stacco segnati si propone quel tratto
+  const [start, setStart] = useState(tratto?.a ?? 0)
+  const [end, setEnd] = useState(tratto?.b ?? project?.duration ?? 0)
+  const trattoVuoto = range && !(end > start)
   // tracce fatte di testi: possono uscire come sottotitoli del file (render.SOTTOTITOLI_CODEC)
   const testi = (project?.tracks || []).filter(
     (t) => t.kind === 'video' && t.clips.length && t.clips.every((c) => c.type === 'text'))
@@ -405,8 +434,13 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
   return (
     <Modal title="Export" onClose={onClose}
       actions={<>
+        {running && onAnnulla && (
+          <button className="danger" disabled={job.fermare} onClick={onAnnulla}>
+            <Icon name="ferma" />{job.fermare ? 'stopping…' : 'stop the export'}</button>
+        )}
         <button onClick={onClose}>close</button>
-        <button className="primary" disabled={!output.trim() || running}
+        <button className="primary" title={trattoVuoto ? 'The range is empty: the end must come after the start' : undefined}
+          disabled={!output.trim() || running || trattoVuoto}
           onClick={() => {
             const f = FORMATI.find((x) => x.id === formato) || FORMATI[0]
             onStart({
@@ -529,6 +563,9 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
                 done: {job.output} ({job.mb} MB, {job.encoder}, {job.seconds_total}s)
               </span>
             )}
+            {job.state === 'done' && job.warnings?.length > 0 && (
+              <ul className="avvisi-export">{job.warnings.map((x) => <li key={x}>{x}</li>)}</ul>
+            )}
             {job.state === 'error' && (
               <div className="errore-export">
                 <pre>error: {job.error}</pre>
@@ -537,7 +574,8 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
             )}
             {job.state === 'running' && (job.phase === 'html'
               ? `${(job.percent || 0).toFixed(1)}% · HTML graphics: frame ${job.frames}/${job.total_frames}`
-              : `${(job.percent || 0).toFixed(1)}% · ${(job.seconds || 0).toFixed(1)}/${(job.duration || 0).toFixed(1)}s`)}
+              : `${(job.percent || 0).toFixed(1)}% · ${(job.seconds || 0).toFixed(1)}/${(job.duration || 0).toFixed(1)}s${mancano(job)}`)}
+            {job.state === 'cancelled' && 'export stopped'}
           </div>
         </div>
       )}

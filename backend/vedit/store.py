@@ -13,7 +13,9 @@ import json
 import os
 import re
 import time
+import unicodedata
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -40,6 +42,8 @@ from .model import (
     Transform,
     Transition,
     new_id,
+    from_dict,
+    to_dict,
 )
 
 MAX_HISTORY = 100
@@ -415,6 +419,83 @@ class Store:
         self._done()
         return m
 
+    def describe_media(self, media_id: str, note: str | None = None, tags: list[str] | None = None,
+                       moments: list[dict] | None = None) -> Media:
+        """Annota cosa c'e' in un file: si guarda una volta e poi si cerca.
+
+        ``moments`` sono i punti utili in secondi della sorgente:
+        ``[{"t": 12.5, "end": 15, "what": "ride e guarda in camera"}]``. Ogni
+        campo dato sostituisce il precedente, quelli assenti restano.
+        """
+        m = self.media_or_die(media_id)
+        puliti = None
+        if moments is not None:
+            puliti = []
+            for v in moments:
+                try:
+                    t = float(v["t"])
+                    fine = float(v["end"]) if v.get("end") is not None else None
+                    cosa = str(v["what"]).strip()
+                except (KeyError, TypeError, ValueError, AttributeError) as exc:
+                    raise EditError('a moment is {"t": seconds, "end": seconds (optional), '
+                                    '"what": "what happens"}') from exc
+                if not cosa or t < 0 or (fine is not None and fine <= t) \
+                        or (m.duration and t > m.duration + 0.05):
+                    raise EditError(f"moment out of the file or without text: {v} "
+                                    f"({m.name} lasts {m.duration:.2f}s)")
+                puliti.append({"t": round(t, 3), **({"end": round(fine, 3)} if fine is not None else {}),
+                               "what": cosa[:300]})
+            puliti.sort(key=lambda x: x["t"])
+        self._touch()
+        if note is not None:
+            m.note = str(note).strip()[:2000]
+        if tags is not None:
+            m.tags = list(dict.fromkeys(str(x).strip().lower()[:40] for x in tags if str(x).strip()))[:30]
+        if puliti is not None:
+            m.moments = puliti[:100]
+        self._done()
+        return m
+
+    def find_media(self, query: str = "", kind: str | None = None, unused: bool = False) -> list[dict]:
+        """Cerca fra nomi, cartelle, note, tag e momenti; i piu' pertinenti prima.
+
+        Senza ``query`` elenca tutto. ``unused`` lascia solo cio' che non e' in
+        timeline. I momenti tornati sono quelli che contengono le parole cercate.
+        """
+        def piano(x: str) -> str:
+            x = unicodedata.normalize("NFKD", x.lower())
+            return "".join(ch for ch in x if not unicodedata.combining(ch))
+
+        parole = piano(query).split()
+        usati = {c.media for t in self.project.tracks for c in t.clips if c.media}
+        out = []
+        for m in self.project.media:
+            if (kind and m.kind != kind) or (unused and m.id in usati):
+                continue
+            testi = [(3, " ".join(m.tags)), (2, f"{m.name} {m.folder}"), (2, m.note)]
+            punti, trovate = 0, set()
+            for peso, testo in testi:
+                testo = piano(testo)
+                for x in parole:
+                    if x in testo:
+                        punti += peso
+                        trovate.add(x)
+            momenti = []
+            for v in m.moments:
+                qui = [x for x in parole if x in piano(v["what"])]
+                if qui:
+                    punti += 2 * len(qui)
+                    trovate.update(qui)
+                    momenti.append(v)
+            if parole and not trovate:
+                continue
+            voce = {"id": m.id, "name": m.name, "kind": m.kind, "duration": m.duration,
+                    "used": m.id in usati, "note": m.note, "tags": m.tags,
+                    "moments": momenti if parole else m.moments}
+            out.append((-len(trovate), -punti, {k: v for k, v in voce.items() if v not in ("", [])}))
+        out.sort(key=lambda x: x[:2])
+        return [v for _, _, v in out]
+
     def remove_media(self, media_id: str, force: bool = False) -> dict:
         """Toglie un media dal progetto. Con force elimina anche le sue clip."""
         m = self.media_or_die(media_id)
@@ -671,13 +752,12 @@ class Store:
             setattr(st, k, v)
         if float(duration) <= 0:
             raise EditError("the duration must be > 0")
-        track = self.track_for_edit(track_id or self._traccia_in_cima())
-        self._touch()
-        c = Clip(type="text", start=float(start), duration=float(duration), text=st,
-                 name=(text[:24] or "testo"))
-        track.clips.append(c)
-        track.clips.sort(key=lambda x: x.start)
-        self._done()
+        with self.batch():
+            track = self.track_for_edit(track_id) if track_id else self._sopra(float(start), float(duration))
+            c = Clip(type="text", start=float(start), duration=float(duration), text=st,
+                     name=(text[:24] or "testo"))
+            track.clips.append(c)
+            track.clips.sort(key=lambda x: x.start)
         return c
 
     def import_subtitles(self, path: str | None = None, testo: str | None = None,
@@ -723,6 +803,40 @@ class Store:
         track.clips.append(c)
         track.clips.sort(key=lambda x: x.start)
         self._done()
+        return c
+
+    def add_adjustment(self, start: float = 0.0, duration: float | None = None,
+                       track_id: str | None = None, effects: list[dict] | None = None) -> Clip:
+        """Livello di regolazione: i suoi effetti valgono per tutto cio' che ha sotto.
+
+        Senza traccia va su quella piu' in alto se li' e' libera, se no su una nuova
+        sopra a tutto; senza durata arriva in fondo alla timeline.
+        """
+        start = max(0.0, float(start))
+        dur = float(duration) if duration else self.project.duration() - start
+        if dur <= 0:
+            raise EditError("nothing to adjust there: give a duration")
+        for it in effects or []:
+            if fx._spec(it["type"]).kind != "video":
+                raise EditError(f"{it['type']!r} is an audio effect: an adjustment layer has no sound")
+        with self.batch():
+            if track_id is None:
+                video = [t for t in self.project.tracks if t.kind == "video"]
+                cima = video[-1] if len(video) > 1 else None
+                if cima is None or cima.locked or any(
+                        x.start < start + dur - 1e-6 and x.end > start + 1e-6 for x in cima.clips):
+                    cima = self.add_track("video")
+                track_id = cima.id
+            track = self.track_for_edit(track_id)
+            if track.kind != "video":
+                raise EditError("an adjustment layer goes on a video track")
+            self._touch()
+            c = Clip(type="adjust", start=start, duration=dur, name="adjustment")
+            track.clips.append(c)
+            track.clips.sort(key=lambda x: x.start)
+            self._done()
+            if effects:
+                self.add_effects(c.id, effects)
         return c
 
     @staticmethod
@@ -777,15 +891,15 @@ class Store:
             cartella = str(Path(base).resolve())
         if float(duration) <= 0:
             raise EditError("the duration must be > 0")
-        track = self.track_for_edit(track_id or self._traccia_in_cima())
-        if track.kind != "video":
-            raise EditError("an html clip goes on a video track")
-        self._touch()
-        c = Clip(type="html", html=doc, html_base=cartella, start=max(0.0, float(start)),
-                 duration=float(duration), name=name or (Path(path).stem if path else "html"))
-        track.clips.append(c)
-        track.clips.sort(key=lambda x: x.start)
-        self._done()
+        with self.batch():
+            track = (self.track_for_edit(track_id) if track_id
+                     else self._sopra(max(0.0, float(start)), float(duration)))
+            if track.kind != "video":
+                raise EditError("an html clip goes on a video track")
+            c = Clip(type="html", html=doc, html_base=cartella, start=max(0.0, float(start)),
+                     duration=float(duration), name=name or (Path(path).stem if path else "html"))
+            track.clips.append(c)
+            track.clips.sort(key=lambda x: x.start)
         return c
 
     def add_block(self, block: str, vars: dict | None = None, track_id: str | None = None,
@@ -913,6 +1027,19 @@ class Store:
         """
         libere = [t for t in self.project.video_tracks() if not t.locked]
         return libere[-1].id if libere else self._default_track("video")
+
+    def _sopra(self, start: float, durata: float) -> Track:
+        """Traccia per una grafica senza traccia indicata: in cima e libera li'.
+
+        Se nella traccia in cima quel tratto e' occupato se ne apre una sopra:
+        nel video si vedeva lo stesso, ma in timeline il titolo copriva la
+        ripresa, che non si poteva piu' toccare.
+        """
+        t = self.track_for_edit(self._traccia_in_cima())
+        fine = start + durata
+        if any(c.start < fine - 1e-6 and c.end > start + 1e-6 for c in t.clips):
+            t = self.add_track("video")
+        return t
 
     def _default_track(self, kind: str) -> str:
         t = next((t for t in self.project.tracks if t.kind == kind), None)
@@ -1294,6 +1421,329 @@ class Store:
         track.clips.sort(key=lambda x: x.start)
         return second
 
+    # ---- piu' clip insieme, appunti ------------------------------------
+    def _gruppo(self, clip_ids: list[str]) -> list[tuple[Track, Clip]]:
+        """Le clip chieste piu' le collegate, senza doppioni e modificabili."""
+        if isinstance(clip_ids, str):
+            clip_ids = [clip_ids]
+        out: list[tuple[Track, Clip]] = []
+        visti: set[str] = set()
+        for cid in clip_ids or []:
+            coppia = self.clip_for_edit(cid)
+            for t, c in [coppia, *self.collegate(coppia[1])]:
+                if c.id in visti:
+                    continue
+                if t.locked:
+                    raise EditError(f"clip {c.id} is on the locked track {t.id}: unlock it first")
+                visti.add(c.id)
+                out.append((t, c))
+        if not out:
+            raise EditError("no clips given")
+        return out
+
+    def remove_clips(self, clip_ids: list[str], ripple: bool = False) -> list[str]:
+        """Elimina piu' clip in un gesto; con ``ripple`` il seguito chiude i buchi."""
+        gruppo = self._gruppo(clip_ids)
+        with self.batch():
+            # dall'ultima alla prima: ogni ripple sposta solo cio' che segue
+            for t, c in sorted(gruppo, key=lambda x: -x[1].start):
+                t.clips.remove(c)
+                if ripple:
+                    for altra in t.clips:
+                        if altra.start >= c.start:
+                            altra.start = max(0.0, altra.start - c.duration)
+        return [c.id for _, c in gruppo]
+
+    def move_clips(self, clip_ids: list[str], delta: float = 0.0, layers: int = 0) -> list[str]:
+        """Sposta piu' clip tenendo le distanze fra loro.
+
+        ``delta`` in secondi (si ferma all'inizio della timeline), ``layers``
+        quante tracce dello stesso tipo salire (positivo) o scendere: lo fanno
+        solo le clip nominate, non quelle collegate.
+        """
+        gruppo = self._gruppo(clip_ids)
+        nominate = {clip_ids} if isinstance(clip_ids, str) else set(clip_ids)
+        delta = max(float(delta), -min(c.start for _, c in gruppo))
+        layers = int(layers)
+        mete: list[tuple[Track, Clip, Track]] = []
+        if layers:
+            for t, c in gruppo:
+                if c.id not in nominate:
+                    continue
+                pari = [x for x in self.project.tracks if x.kind == t.kind]
+                i = pari.index(t) + layers
+                if not 0 <= i < len(pari):
+                    raise EditError("there is no track there: add one first")
+                mete.append((t, c, self.track_for_edit(pari[i].id)))
+        with self.batch():
+            for _, c in gruppo:
+                c.start = max(0.0, c.start + delta)
+            for da, c, a in mete:
+                da.clips.remove(c)
+                a.clips.append(c)
+            for t in self.project.tracks:
+                t.clips.sort(key=lambda x: x.start)
+        return [c.id for _, c in gruppo]
+
+    def split_at(self, at: float, clip_ids: list[str] | None = None) -> list[str]:
+        """Taglia al tempo ``at`` le clip indicate, o tutte quelle non bloccate.
+
+        Ritorna gli id delle seconde meta'.
+        """
+        def passa(c: Clip) -> bool:
+            return c.start + 1e-4 < at < c.end - 1e-4
+
+        scelte = [c for t in self.project.tracks if not t.locked for c in t.clips
+                  if passa(c) and (clip_ids is None or c.id in clip_ids)]
+        if not scelte:
+            raise EditError(f"no clip to split at {at:.3f}s")
+        nuove: list[str] = []
+        with self.batch():
+            for c in scelte:
+                if passa(c):      # una collegata e' gia' stata tagliata con la sua
+                    nuove.append(self.split_clip(c.id, at)[1].id)
+        return nuove
+
+    def enable_clips(self, clip_ids: list[str], enabled: bool = True) -> list[str]:
+        """Accende o spegne piu' clip (con le collegate) senza toglierle."""
+        gruppo = self._gruppo(clip_ids)
+        with self.batch():
+            for _, c in gruppo:
+                c.enabled = bool(enabled)
+        return [c.id for _, c in gruppo]
+
+    def link_clips(self, clip_ids: list[str]) -> str:
+        """Collega clip che occupano lo stesso tratto: da qui si muovono insieme."""
+        coppie = [self.clip_for_edit(i) for i in dict.fromkeys(clip_ids or [])]
+        if len(coppie) < 2:
+            raise EditError("select at least two clips to link")
+        prima = coppie[0][1]
+        for _, c in coppie[1:]:
+            # le collegate condividono tempi, attacco e velocita' (_allinea):
+            # collegare clip diverse le sposterebbe al primo ritocco
+            if (c.media != prima.media or abs(c.start - prima.start) > 1e-3
+                    or abs(c.duration - prima.duration) > 1e-3 or abs(c.in_ - prima.in_) > 1e-3
+                    or c.speed != prima.speed or c.reverse != prima.reverse):
+                raise EditError("only the picture and the sound of the same take, in sync, can be linked")
+        with self.batch():
+            nome = new_id("l")
+            for _, c in coppie:
+                c.link = nome
+        return nome
+
+    def remove_range(self, start: float, end: float, ripple: bool = True) -> int:
+        """Toglie il tratto ``start``-``end`` da ogni traccia non bloccata.
+
+        Con ``ripple`` il seguito arretra e chiude il buco (extract), senza
+        resta il vuoto (lift). Ritorna quante clip sono uscite.
+        """
+        a, b = max(0.0, float(start)), float(end)
+        if b - a < 1e-3:
+            raise EditError("the range is empty: set an in and an out point")
+        tolte = 0
+        with self.batch():
+            for t in (a, b):
+                if any(c.start + 1e-4 < t < c.end - 1e-4
+                       for tr in self.project.tracks if not tr.locked for c in tr.clips):
+                    self.split_at(t)
+            for tr in self.project.tracks:
+                if tr.locked:
+                    continue
+                restano = [c for c in tr.clips if not (c.start >= a - 1e-3 and c.end <= b + 1e-3)]
+                tolte += len(tr.clips) - len(restano)
+                tr.clips[:] = restano
+                if ripple:
+                    for c in tr.clips:
+                        if c.start >= b - 1e-3:
+                            c.start = max(0.0, c.start - (b - a))
+        return tolte
+
+    def copy_clips(self, clip_ids: list[str]) -> dict:
+        """Le clip come pacchetto da incollare, anche in un altro progetto.
+
+        Non tocca il documento. Il pacchetto porta le clip intere, la traccia
+        da cui vengono (tipo e posizione) e i media che usano: resta valido
+        anche se gli originali poi spariscono, che e' quello che fa "taglia".
+        """
+        voci, media = [], {}
+        visti: set[str] = set()
+        for cid in [clip_ids] if isinstance(clip_ids, str) else clip_ids or []:
+            coppia = self.clip_or_die(cid)
+            for t, c in [coppia, *self.collegate(coppia[1])]:
+                if c.id in visti:
+                    continue
+                visti.add(c.id)
+                pari = [x for x in self.project.tracks if x.kind == t.kind]
+                voci.append({"kind": t.kind, "layer": pari.index(t), "clip": to_dict(c)})
+                m = self.project.media_by_id(c.media) if c.media else None
+                if m:
+                    media[m.id] = to_dict(m)
+        if not voci:
+            raise EditError("no clips to copy")
+        return {"vedit": "clips", "clips": voci, "media": list(media.values())}
+
+    def _media_incollato(self, dati: dict) -> str:
+        """Il media del pacchetto in questo progetto: lo stesso file, o uno aggiunto."""
+        m = from_dict(Media, dati)
+        for x in self.project.media:
+            if x.path == m.path:
+                return x.id
+        if not Path(m.path).exists():
+            raise EditError(f"the file of the copied clip is gone: {m.path}")
+        if self.project.media_by_id(m.id):
+            m.id = new_id("m")
+        self.project.media.append(m)
+        return m.id
+
+    def paste_clips(self, pack: dict, at: float = 0.0, insert: bool = False,
+                    remove: list[str] | None = None) -> list[str]:
+        """Incolla un pacchetto di ``copy_clips`` con la prima clip ad ``at``.
+
+        Le clip tornano sulle loro tracce; dove il posto e' occupato vanno sulla
+        prima traccia libera dello stesso tipo, creata se serve: incollare non
+        copre niente. Con ``insert`` si fa largo, spingendo avanti il seguito.
+        ``remove``: le originali di un taglia, tolte prima di incollare (un undo
+        solo per tutto lo spostamento); quelle che non ci sono piu' si saltano.
+        """
+        voci = pack.get("clips") if isinstance(pack, dict) else None
+        if not isinstance(voci, list) or not voci:
+            raise EditError("nothing to paste")
+        try:
+            letti = [(str(v["kind"]), int(v.get("layer", 0)), from_dict(Clip, v["clip"])) for v in voci]
+            for kind, _, c in letti:
+                if kind not in ("video", "audio") or c.type not in ("media", "text", "color", "html", "adjust"):
+                    raise ValueError(kind)
+                c.start, c.duration = float(c.start), float(c.duration)
+                if not c.duration > 0:
+                    raise ValueError("duration")
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise EditError(f"the clipboard does not hold vedit clips ({exc})") from exc
+        at = max(0.0, float(at))
+        inizio = min(c.start for _, _, c in letti)
+        lungo = max(c.end for _, _, c in letti) - inizio
+        link: dict[str, str] = {}
+        quanti = Counter(c.link for _, _, c in letti if c.link)
+        nuovi: list[str] = []
+        with self.batch():
+            vive = [i for i in remove or [] if self.project.find_clip(i)]
+            if vive:
+                self.remove_clips(vive)
+            media = {}
+            usati = {c.media for _, _, c in letti if c.media}
+            for d in pack.get("media") or []:
+                if isinstance(d, dict) and d.get("id") in usati:
+                    media[d["id"]] = self._media_incollato(d)
+            if insert:
+                if any(c.start + 1e-4 < at < c.end - 1e-4
+                       for t in self.project.tracks if not t.locked for c in t.clips):
+                    self.split_at(at)
+                for t in self.project.tracks:
+                    if not t.locked:
+                        for c in t.clips:
+                            if c.start >= at - 1e-3:
+                                c.start += lungo
+            for kind, livello, c in sorted(letti, key=lambda x: (x[1], x[2].start)):
+                if c.type == "media":
+                    c.media = media.get(c.media, c.media)
+                    self.media_or_die(c.media or "")
+                c.id = new_id("c")
+                c.start = at + c.start - inizio
+                # una meta' sola di una coppia non e' piu' collegata a niente
+                c.link = link.setdefault(c.link, new_id("l")) if quanti[c.link] > 1 else ""
+                pari = [t for t in self.project.tracks if t.kind == kind]
+                dst = next((t for t in pari[max(0, livello):]
+                            if not t.locked and self._libero(t, c.start, c.end, set())), None)
+                if dst is None:
+                    dst = self.add_track(kind)
+                dst.clips.append(c)
+                dst.clips.sort(key=lambda x: x.start)
+                nuovi.append(c.id)
+        return nuovi
+
+    def duplicate_clips(self, clip_ids: list[str], at: float | None = None,
+                        insert: bool = False) -> list[str]:
+        """Copia e incolla in un gesto; senza ``at`` subito dopo le originali."""
+        pack = self.copy_clips(clip_ids)
+        if at is None:
+            at = max(v["clip"]["start"] + v["clip"]["duration"] for v in pack["clips"])
+        return self.paste_clips(pack, at, insert)
+
+    ATTRIBUTI = ("transform", "effects", "audio", "fades", "blend", "text")
+
+    def paste_attributes(self, source: str | dict, clip_ids: list[str],
+                         what: list[str] | None = None) -> list[str]:
+        """Porta l'aspetto di una clip su altre: contenuto e tempi restano i loro.
+
+        ``source``: id di una clip o la clip di un pacchetto di ``copy_clips``.
+        ``what``: transform, effects, audio, fades, blend, text (stile, non le
+        parole); senza, tutto. Gli effetti che la clip d'arrivo non puo' usare
+        (video su una clip solo audio) e gli scontorni, legati alla loro
+        ripresa, restano fuori.
+        """
+        cosa = list(self.ATTRIBUTI) if what is None else list(what)
+        ignoti = set(cosa) - set(self.ATTRIBUTI)
+        if ignoti:
+            raise EditError(f"unknown attributes {sorted(ignoti)}; allowed: {', '.join(self.ATTRIBUTI)}")
+        if isinstance(source, str):
+            src = copy.deepcopy(self.clip_or_die(source)[1])
+        elif isinstance(source, dict):
+            src = from_dict(Clip, source)
+        else:
+            raise EditError("no clip to copy the attributes from")
+        mete = [self.clip_for_edit(i) for i in dict.fromkeys(clip_ids or []) if i != source]
+        if not mete:
+            raise EditError("select the clips that receive the attributes")
+        with self.batch():
+            for _, c in mete:
+                if "transform" in cosa:
+                    c.transform = copy.deepcopy(src.transform)
+                if "blend" in cosa:
+                    c.blend, c.fit = src.blend, src.fit
+                if "fades" in cosa:
+                    c.fade_in = min(src.fade_in, c.duration)
+                    c.fade_out = min(src.fade_out, c.duration)
+                if "audio" in cosa:
+                    # il muto di una ripresa col suono scollegato resta com'e':
+                    # riaccenderlo farebbe suonare due volte lo stesso audio
+                    muto = c.audio.mute
+                    c.audio = copy.deepcopy(src.audio)
+                    c.audio.mute = muto
+                    c.audio.fade_in = min(c.audio.fade_in, c.duration)
+                    c.audio.fade_out = min(c.audio.fade_out, c.duration)
+                if "text" in cosa and src.text and c.text:
+                    parole = c.text.text
+                    c.text = copy.deepcopy(src.text)
+                    c.text.text = parole
+                if "effects" in cosa:
+                    produce = self.clip_produces(c.id)
+                    c.effects = [e for e in c.effects if e.type == "matte"] + [
+                        copy.deepcopy(e) for e in src.effects
+                        if e.type != "matte" and e.type in fx.EFFECTS
+                        and fx.EFFECTS[e.type].kind in produce]
+        return [c.id for _, c in mete]
+
+    # ---- marker --------------------------------------------------------
+    def add_marker(self, t: float, note: str = "", kind: str = "nota", duration: float = 0.0) -> dict:
+        from . import versions
+        return versions.add_marker(self, t, note, kind, duration)
+
+    def set_marker(self, marker_id: str, t: float | None = None, note: str | None = None) -> str:
+        m = next((x for x in self.project.markers if x.id == marker_id), None)
+        if m is None:
+            raise EditError(f"marker {marker_id!r} does not exist")
+        self._touch()
+        if t is not None:
+            m.t = round(max(0.0, float(t)), 3)
+            self.project.markers.sort(key=lambda x: x.t)
+        if note is not None:
+            m.note = str(note).strip()
+        self._done()
+        return m.id
+
+    def remove_marker(self, marker_id: str) -> dict:
+        from . import versions
+        return versions.remove_marker(self, marker_id)
+
     def set_speed(self, clip_id: str, speed: float, keep_duration: bool = False) -> Clip:
         """Cambia velocita'. Di default la durata in timeline si accorcia/allunga."""
         track, clip = self.clip_for_edit(clip_id)
@@ -1455,11 +1905,11 @@ class Store:
 
     # ---- effetti -------------------------------------------------------
     def add_effect(self, clip_id: str | None, effect: str, params: dict | None = None) -> Effect:
-        """clip_id=None applica l'effetto al master."""
+        """clip_id=None applica l'effetto al master; l'id di una traccia, al suo bus audio."""
         clean = fx.validate_effect(effect, params or {})
         if clip_id is not None:
             self._effect_fits(clip_id, [effect])
-        target = self.project.master.effects if clip_id is None else self.clip_for_edit(clip_id)[1].effects
+        target = self._effect_list(clip_id)
         self._touch()
         e = Effect(type=effect, params=clean)
         target.append(e)
@@ -1500,6 +1950,14 @@ class Store:
 
     def _effect_fits(self, clip_id: str, effects: list[str]) -> None:
         """Un effetto che la clip non puo' usare non entra: non cambierebbe niente."""
+        if self.project.track_by_id(clip_id):
+            for name in effects:
+                if fx._spec(name).kind != "audio":
+                    raise EditError(f"{name!r} is a video effect: tracks take audio effects. For the "
+                                    f"picture of everything below use an adjustment layer (add_adjustment)")
+                if name == "vst":
+                    raise EditError("VST plugins go on clips, not on whole tracks")
+            return
         ha = self.clip_produces(clip_id)
         for name in effects:
             kind = fx._spec(name).kind
@@ -1509,7 +1967,11 @@ class Store:
                                 f"it would change nothing")
 
     def _effect_list(self, clip_id: str | None) -> list[Effect]:
-        return self.project.master.effects if clip_id is None else self.clip_for_edit(clip_id)[1].effects
+        if clip_id is None:
+            return self.project.master.effects
+        if self.project.track_by_id(clip_id):
+            return self.track_for_edit(clip_id).effects
+        return self.clip_for_edit(clip_id)[1].effects
 
     def update_effect(self, clip_id: str | None, index: int, params: dict | None = None,
                       enabled: bool | None = None) -> Effect:
@@ -1983,10 +2445,12 @@ class Store:
         if values.get("audio_layout") is not None and values["audio_layout"] not in AUDIO_LAYOUTS:
             raise EditError(f"unknown audio layout {values['audio_layout']!r}; allowed: "
                             f"{', '.join(AUDIO_LAYOUTS)}")
+        if values.get("bit_depth") is not None and str(values["bit_depth"]) not in ("auto", "8", "10"):
+            raise EditError("bit_depth must be auto, 8 or 10")
         self._touch()
         for k, v in values.items():
             if v is not None:
-                setattr(self.project.settings, k, v)
+                setattr(self.project.settings, k, str(v) if k == "bit_depth" else v)
         self._done()
         return self.project.settings
 
@@ -2026,13 +2490,18 @@ class Store:
                 "sample_rate": p.settings.sample_rate,
                 "background": p.settings.background,
                 "audio_layout": p.settings.audio_layout,
+                "bit_depth": p.settings.bit_depth,
             },
             "duration": p.duration(),
             "media": [
                 {"id": m.id, "name": m.name, "kind": m.kind, "duration": m.duration,
                  "resolution": f"{m.width}x{m.height}" if m.width else None,
                  "fps": m.fps or None, "audio": m.has_audio, "proxy": bool(m.proxy),
-                 "path": m.path, "folder": m.folder}
+                 "path": m.path, "folder": m.folder,
+                 # solo se ci sono: su un progetto senza note non pesano
+                 **({"note": m.note} if m.note else {}), **({"tags": m.tags} if m.tags else {}),
+                 **({"moments": m.moments} if m.moments else {}), **({"hdr": True} if m.hdr else {}),
+                 **({"bits": 10} if "10" in m.pix_fmt[-5:] or "p010" in m.pix_fmt else {})}
                 for m in p.media
             ],
             "tracks": [],
@@ -2044,6 +2513,8 @@ class Store:
                 "volume": p.master.volume,
             },
         }
+        if detail == "full":
+            out["markers"] = to_dict(p.markers)
         if p.cover:
             out["cover"] = p.cover
         if p.covers:
@@ -2056,6 +2527,9 @@ class Store:
                 "surround": t.surround,
                 "clips": [],
             }
+            if t.effects:
+                tr["effects"] = [{"i": i, "type": x.type, "params": x.params, "enabled": x.enabled}
+                                 for i, x in enumerate(t.effects)]
             for c in sorted(t.clips, key=lambda x: x.start):
                 item: dict[str, Any] = {
                     "id": c.id, "type": c.type, "name": c.name,

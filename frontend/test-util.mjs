@@ -6,9 +6,10 @@
 import assert from 'node:assert/strict'
 import { leggiTrascinati } from './src/trascina.js'
 import { BLOCCO, PEZZO, caricaTrascinati, importaPercorsi, mandaFile } from './src/caricamento.js'
+import { COMANDI, combinazione, comandoDi, daDividere, leggibile, sottoTestina, staScrivendo, tagli, vicino } from './src/scorciatoie.js'
 import { IN_PARALLELO, _azzera, chiedi } from './src/mediaAssets.js'
 import { dettaglioStrumento, impronta, rispostaEq, isKf, sampleKf, transformBox, natura, mostraEsatto, conRitocco,
-  dimensioni, formatoDi, vociComando } from './src/util.js'
+  dimensioni, formatoDi, vociComando, curvaMorbida, daRuota, aRuota } from './src/util.js'
 
 let ok = 0
 const test = (name, fn) => {
@@ -303,6 +304,71 @@ test('formati: stesso conto del backend (store.risoluzione)', () => {
   assert.equal(formatoDi(1080, 1920), '9:16')
   assert.equal(formatoDi(1280, 720), '16:9')
   assert.equal(formatoDi(1000, 1234), null)
+})
+
+const tasto = (key, m = {}) => ({ key, code: m.code || '', ctrlKey: !!m.ctrl, altKey: !!m.alt, shiftKey: !!m.shift, metaKey: !!m.meta,
+  getModifierState: (n) => n === 'AltGraph' && !!m.altgr })
+
+test('scorciatoie: nessun tasto fa due cose', () => {
+  const tutti = COMANDI.flatMap((x) => x.tasti)
+  assert.equal(new Set(tutti).size, tutti.length)
+  assert.equal(new Set(COMANDI.map((x) => x.id)).size, COMANDI.length)
+})
+
+test('scorciatoie: dal tasto al comando', () => {
+  assert.equal(comandoDi(tasto('c', { ctrl: true })), 'copia')
+  assert.equal(comandoDi(tasto('C', { ctrl: true })), 'copia')            // blocco maiuscole
+  assert.equal(comandoDi(tasto('v', { meta: true })), 'incolla')          // Mac
+  assert.equal(comandoDi(tasto('V', { ctrl: true, shift: true })), 'incolla-inserendo')
+  assert.equal(comandoDi(tasto('с', { ctrl: true, code: 'KeyC' })), 'copia')   // tastiera cirillica
+  assert.equal(comandoDi(tasto(' ')), 'play')
+  assert.equal(comandoDi(tasto('?', { shift: true })), 'guida')
+  assert.equal(comandoDi(tasto(';', { shift: true })), 'slip--')
+  assert.equal(comandoDi(tasto('Delete', { shift: true })), 'elimina-ripple')
+  assert.equal(comandoDi(tasto('v')), null)
+  assert.equal(combinazione(tasto('@', { ctrl: true, alt: true, altgr: true })), null)   // AltGr scrive
+  assert.equal(leggibile('Ctrl+Shift+ArrowLeft'), 'Ctrl+Shift+←')
+  assert.equal(leggibile('+'), '+')
+})
+
+test('scorciatoie: i cursori usano solo le frecce, i campi tutto', () => {
+  const range = { tagName: 'INPUT', type: 'range' }
+  assert.equal(staScrivendo(range, tasto(' ')), false)
+  assert.equal(staScrivendo(range, tasto('ArrowLeft')), true)
+  assert.equal(staScrivendo({ tagName: 'INPUT', type: 'text' }, tasto('c', { ctrl: true })), true)
+  assert.equal(staScrivendo({ tagName: 'TEXTAREA' }, tasto('s')), true)
+  assert.equal(staScrivendo({ tagName: 'BUTTON' }, tasto('s')), false)
+})
+
+test('tagli, dividi e selezione sotto la testina', () => {
+  const k = (id, start, end) => ({ id, start, end })
+  const p = { tracks: [
+    { id: 'V1', kind: 'video', clips: [k('a', 0, 3), k('b', 3, 6)] },
+    { id: 'V2', kind: 'video', clips: [k('t', 1, 2)] },
+    { id: 'A1', kind: 'audio', clips: [k('m', 0, 9)] }] }
+  assert.deepEqual(tagli(p), [0, 1, 2, 3, 6, 9])
+  assert.equal(vicino(tagli(p), 3, 1), 6)
+  assert.equal(vicino(tagli(p), 3, -1), 2)
+  assert.equal(vicino(tagli(p), 9, 1), undefined)
+  assert.deepEqual(daDividere(p, [], 1.5), ['t'])        // quella che si vede
+  assert.deepEqual(daDividere(p, ['a', 'm'], 1.5), ['a', 'm'])
+  assert.deepEqual(daDividere(p, ['b'], 1.5), [])        // selezione altrove: niente a sorpresa
+  assert.deepEqual(daDividere(p, [], 8), ['m'])
+  assert.equal(sottoTestina(p, 3), 'b')
+  assert.equal(sottoTestina(p, 20), null)
+})
+
+test('ruote e curve del colore: andata e ritorno, e stesse curve del motore', () => {
+  const v = daRuota(0.3, -0.4)
+  const { x, y } = aRuota(v)
+  assert.ok(Math.abs(x - 0.3) < 0.01 && Math.abs(y + 0.4) < 0.01)
+  assert.ok(Math.abs(v.r + v.g + v.b) < 0.003)            // il colore non cambia la luce
+  const su = daRuota(0, -1)
+  assert.ok(su.r > 0 && su.g < 0 && su.b < 0)             // in alto c'e' il rosso
+  assert.deepEqual(aRuota({}), { x: 0, y: -0 })
+  const p = [[0, 0], [0.25, 0.1], [0.3, 0.6], [1, 1]]
+  for (const [a, b] of p) assert.ok(Math.abs(curvaMorbida(p, a) - b) < 1e-9)
+  for (let i = 1; i <= 200; i++) assert.ok(curvaMorbida(p, i / 200) >= curvaMorbida(p, (i - 1) / 200) - 1e-9)
 })
 
 console.log(`\n${ok} verifiche superate`)

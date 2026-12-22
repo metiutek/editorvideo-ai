@@ -492,7 +492,7 @@ function Catalogo({ kind, effects, onProva, onAdd }) {
   )
 }
 
-function Effects({ target, list, effects, clipTime, call, onProva, ha = { video: true, audio: true } }) {
+export function Effects({ target, list, effects, clipTime, call, onProva, ha = { video: true, audio: true } }) {
   const byName = Object.fromEntries(effects.map((e) => [e.name, e]))
   const args = (extra) => (target ? { clip_id: target, ...extra } : { clip_id: null, ...extra })
   // l'effetto appena aggiunto: si porta in vista e si evidenzia, altrimenti
@@ -596,6 +596,11 @@ function ProjectPanel({ project, effects, call, setBusy, setError, onProva }) {
         }} /></Row>
         <Row label="fps"><Num value={s.fps} min={1} max={240} step={1}
           onChange={(v) => call('set_settings', { fps: v })} /></Row>
+        <Row label="precision"><select value={s.bit_depth || 'auto'}
+          title="Auto uses 10 bits when there is 10-bit footage or a colour grade, and the codec keeps them"
+          onChange={(e) => call('set_settings', { bit_depth: e.target.value })}>
+          <option value="auto">auto</option><option value="8">8 bit (faster)</option><option value="10">10 bit</option>
+        </select></Row>
         <Row label="background"><Text value={s.background} onChange={(v) => call('set_settings', { background: v })} /></Row>
         <div className="hint">timeline duration: {project.duration.toFixed(2)}s</div>
       </div>

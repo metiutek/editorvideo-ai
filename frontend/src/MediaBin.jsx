@@ -139,6 +139,9 @@ function Avanzamento({ stato, onAnnulla }) {
   )
 }
 
+const VUOTO = []
+const piano = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
 export default function MediaBin({
   project, run, setError, onOpenSource, onImport, uploading, onAnnulla, ask,
 }) {
@@ -148,7 +151,17 @@ export default function MediaBin({
   // il tratteggio di lista e cartelle si spegne comunque finisca il trascinamento
   useFineTrascinamento(useCallback(() => setDragOver(null), []))
   const [newFolder, setNewFolder] = useState(null)   // nome in scrittura, null = nessuno
-  const media = project?.media || []
+  const tutti = project?.media || VUOTO
+  const [cerca, setCerca] = useState('')
+  // si cerca anche in cio' che l'assistente ha annotato guardando il girato
+  const media = useMemo(() => {
+    const parole = piano(cerca).split(/\s+/).filter(Boolean)
+    if (!parole.length) return tutti
+    return tutti.filter((m) => {
+      const testo = piano([m.name, m.folder, m.note, ...(m.tags || []), ...(m.moments || []).map((x) => x.what)].join(' '))
+      return parole.every((p) => testo.includes(p))
+    })
+  }, [tutti, cerca])
   const { visibili, osserva, listaRef } = useVisibili()
   const daMostrare = useMemo(
     () => (visibili ? media.filter((m) => visibili.has(m.id)) : media), [media, visibili])
@@ -232,8 +245,13 @@ export default function MediaBin({
       <div className="meta">
         <div className="mname">{m.name}</div>
         <div className="msub">
-          {m.duration ? `${fmt(m.duration)} ` : ''}{m.resolution || ''}{m.audio ? ' · audio' : ''}
+          {m.duration ? `${fmt(m.duration)} ` : ''}{m.resolution || ''}{m.audio ? ' · audio' : ''}{m.hdr ? ' · HDR' : ''}
         </div>
+        {(m.note || m.tags?.length > 0) && (
+          <div className="mnota" title={[m.note, (m.tags || []).join(', '), ...(m.moments || []).map((x) => `${fmt(x.t)} ${x.what}`)].filter(Boolean).join('\n')}>
+            {m.note || m.tags.join(', ')}
+          </div>
+        )}
       </div>
       <button className="icon sm danger" title="Remove from the project"
         onClick={(e) => { e.stopPropagation(); removeMedia(m) }}>
@@ -262,6 +280,13 @@ export default function MediaBin({
           onClick={() => fileInput.current?.click()}><Icon name="piu" size={14} /></button>
       </div>
 
+      {tutti.length > 5 && (
+        <div className="cerca-media">
+          <input type="search" value={cerca} onChange={(e) => setCerca(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setCerca('') }}
+            placeholder="search names, notes, tags…" aria-label="search media" />
+        </div>
+      )}
       <div className={`medialist ${dragOver === '' ? 'droptarget' : ''}`} ref={listaRef}
         {...dropTarget('')}>
         {newFolder !== null && (
@@ -305,7 +330,10 @@ export default function MediaBin({
 
         {tree.root.map(voce)}
 
-        {project && !media.length && (
+        {project && tutti.length > 0 && !media.length && (
+          <div className="hint" style={{ padding: 16, textAlign: 'center' }}>Nothing matches “{cerca}”.</div>
+        )}
+        {project && !tutti.length && (
           <div className="hint" style={{ padding: 16, textAlign: 'center' }}>
             No files.<br />Use <b>+</b> or drop videos here from the desktop.
           </div>

@@ -142,7 +142,7 @@ def test_ripiego_toglie_prima_la_decodifica_poi_tutto(assets, tmp_path, monkeypa
     assert [t["hwaccel"] for t in tentativi] == [True, False, False]
     assert tentativi[1]["enc"] == "h264_nvenc"   # secondo tentativo: encoder GPU tenuto
     assert tentativi[2]["enc"] == "libx264"      # solo alla fine si scende in software
-    assert "decodifica accelerata fallita" in res.warnings[0]
+    assert "GPU decoding failed" in res.warnings[0]
     assert "no encode device" in res.warnings[0]  # la diagnosi vera arriva a galla
 
 

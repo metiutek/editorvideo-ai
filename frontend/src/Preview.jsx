@@ -20,6 +20,7 @@ const PRIMO = 4
 export default function Preview({
   project, revision, playhead, seek, playing, setPlaying, clip, run, setError, prova,
   diretta = true, pickArea = false, onArea, onCancelArea, ritocco = false,
+  velocita = 1, ciclo = null,
 }) {
   const videoRef = useRef(null)
   const imgRef = useRef(null)
@@ -88,6 +89,8 @@ export default function Preview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [segment, loading])
 
+  useEffect(() => { if (videoRef.current) videoRef.current.playbackRate = velocita }, [velocita])
+
   /** Il player non dice perche' ha fallito: il motivo lo sa il server. */
   const onVideoError = () => {
     setPlaying(false)
@@ -127,7 +130,7 @@ export default function Preview({
         <>
           <LivePlayer project={project} playhead={playhead} seek={seek}
             playing={playing} setPlaying={setPlaying} onApprossimato={setApprossimato}
-            esatto={esatto ? frame.url : null} />
+            esatto={esatto ? frame.url : null} velocita={velocita} ciclo={ciclo} />
           {approssimato && (
             esatto ? (
               <div className="badge sottile" title="Frame computed by ffmpeg, identical to the export.">
@@ -154,7 +157,7 @@ export default function Preview({
           <video
             ref={videoRef}
             src={segment.url}
-            onLoadedData={() => setLoading(false)}
+            onLoadedData={(e) => { e.target.playbackRate = velocita; setLoading(false) }}
             onTimeUpdate={(e) => seek(segment.start + e.target.currentTime, true)}
             onEnded={onEnded}
             onError={onVideoError}
@@ -237,7 +240,7 @@ function AreaPicker({ onArea, onCancel }) {
   return (
     <div className="areapick" ref={ref} onPointerDown={down}>
       {box && <div className="areabox" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}
-      <div className="badge prova">disegna un riquadro su quello che vuoi indicare · Esc annulla</div>
+      <div className="badge prova">draw a box around what you mean · Esc cancels</div>
     </div>
   )
 }

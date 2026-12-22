@@ -600,3 +600,41 @@ def test_l_assistente_crea_uno_stile(monkeypatch, tmp_path):
         "recipe": {"accenti": {"effetto": "glitch", "ogni": 3}}}))
     assert esito["ricetta"]["accenti"] == ["glitch", 3]
     assert stili.trova(esito["stile"])["personale"]
+
+
+def test_i_prompt_della_chat_citano_solo_strumenti_che_ha():
+    """Il metodo dei video a voce diceva di guardare con preview_frame, e nella chat via API
+    preview_frame non c'era: il modello montava alla cieca."""
+    import re
+    nomi = {t["name"] for t in chat.build_tools()}
+    citati = set(re.findall(r"[a-z]+(?:_[a-z]+)+", chat.SYSTEM)) - {"media_ids"}
+    assert not citati - nomi, sorted(citati - nomi)
+    assert {"preview_frame", "preview_media", "describe_media", "music_beats"} <= citati
+    assert "due volte" in chat.SYSTEM            # le regole di montaggio ci sono
+
+
+def test_la_chat_vede_il_montaggio_e_il_girato(assets):
+    from PIL import Image
+
+    s = Store.create("a", "720p")
+    a, b = s.import_media([assets["red"], assets["blue"]])
+    s.add_clip(a.id, duration=1.0)
+    s.add_clip(b.id, duration=1.0)
+    prima = s.project.to_dict()
+    r = chat.execute(s, "preview_frame", {"times": [0.5, 1.5]})
+    im = Image.open(r.immagine).convert("RGB")
+    sin, des = im.getpixel((im.width // 4, im.height // 2)), im.getpixel((im.width * 3 // 4, im.height // 2))
+    assert sin[0] > 150 > sin[2] and des[2] > 150 > des[0]
+    assert Image.open(chat.execute(s, "preview_media", {"media_ids": ["*"]}).immagine).width > 200
+    assert Image.open(chat.execute(s, "preview_media", {"media_ids": [a.id], "count": 2}).immagine)
+    assert s.project.to_dict() == prima          # guardare non modifica
+    with pytest.raises(ValueError, match="times is needed"):
+        chat.execute(s, "preview_frame", {})
+
+
+def test_un_messaggio_in_coda_non_toglie_l_immagine(monkeypatch):
+    monkeypatch.setattr(api_mod.S, "in_turno", True)
+    monkeypatch.setattr(api_mod.S, "posta", ["piu' corto"])
+    monkeypatch.setattr(api_mod.S, "consegnati", [])
+    out = api_mod.consegna_posta(llm.ConImmagine("ecco", "x.jpg"))
+    assert "piu' corto" in out and out.immagine == "x.jpg"

@@ -60,7 +60,7 @@ const URL_SOLO = /^https?:\/\/\S+$/i
  * che basta.
  */
 export default function Chat({
-  available, onAvailable, onProject, setError, project, playhead, seek, selected,
+  available, onAvailable, onProject, setError, project, testina, seek, selected,
   refs, setRefs, pickArea, setPickArea, stili = [], onStili, domanda, onRisposta, nuovoProgetto = 0,
   visibile = true, richiesta = null,
 }) {
@@ -363,15 +363,15 @@ export default function Chat({
       {sopra && <div className="chatdrop">drop to attach to the message</div>}
       <div className="chattesta" ref={testaRef}>
       <div className="section-title">
-        <button className={`modelpill ${menu === 'modello' ? 'on' : ''}`} title="Model and effort"
+        <button className={`modelpill ${menu === 'modello' ? 'on' : ''}`} aria-expanded={menu === 'modello'}
+          title={['Model and effort', available.nome, available.model, available.sforzo].filter(Boolean).join(' - ')}
           onClick={() => setMenu(menu === 'modello' ? null : 'modello')}>
           <span className="dot" />
-          {available.nome}{available.model ? ` · ${available.model}` : ''}
-          {available.sforzo ? ` · ${available.sforzo}` : ''}
+          <span className="modelname">{[available.nome, available.model, available.sforzo].filter(Boolean).join(' · ')}</span>
         </button>
         <span className="spacer" />
         <button className={`stilepill ${stile ? 'on' : ''} ${menu === 'stili' ? 'aperto' : ''}`}
-          title="Editing style" onClick={() => setMenu(menu === 'stili' ? null : 'stili')}>
+          aria-expanded={menu === 'stili'} title="Editing style" onClick={() => setMenu(menu === 'stili' ? null : 'stili')}>
           <Icon name="libreria" size={13} />
           {stili.find((s) => s.id === stile)?.nome || 'style'}
         </button>
@@ -531,14 +531,14 @@ export default function Chat({
         <div className="rifbar">
           <span className="hint">point at:</span>
           <button className="chip" disabled={!project} title="The moment under the playhead"
-            onClick={() => addRef({ kind: 'time', t: playhead })}>
+            onClick={() => addRef({ kind: 'time', t: testina.current })}>
             <Icon name={RIF_ICON.time} size={13} />moment</button>
           <button className={`chip ${tratto != null ? 'on' : ''}`} disabled={!project}
             title={tratto == null ? 'Mark the start, move the playhead, then mark the end'
               : 'Move the playhead to the end of the range and press again'}
             onClick={() => {
-              if (tratto == null) { setTratto(playhead); return }
-              addRef({ kind: 'range', a: tratto, b: playhead })
+              if (tratto == null) { setTratto(testina.current); return }
+              addRef({ kind: 'range', a: tratto, b: testina.current })
               setTratto(null)
             }}>
             <Icon name={RIF_ICON.range} size={13} />
@@ -771,6 +771,7 @@ function ModelSettings({ available, setError, onSaved }) {
   const [modello, setModello] = useState(p?.modello || '')
   const [indirizzo, setIndirizzo] = useState(p?.indirizzo || '')
   const [saving, setSaving] = useState(false)
+  const formRef = useRef(null)
 
   useEffect(() => {
     setChiave('')
@@ -795,19 +796,22 @@ function ModelSettings({ available, setError, onSaved }) {
 
   return (
     <div className="modelset">
-      {available?.motivo && !available?.ok && (
+      {!p && available?.motivo && !available?.ok && (
         <div className="avviso">{available.motivo}</div>
       )}
       <div className="provgrid chatproviders">
         {list.map((x) => (
-          <button key={x.id} className={`prov ${x.id === pid ? 'on' : ''}`} onClick={() => setPid(x.id)}>
+          <button key={x.id} aria-pressed={x.id === pid} disabled={saving} className={`prov ${x.id === pid ? 'on' : ''}`} onClick={() => {
+            setPid(x.id)
+            requestAnimationFrame(() => formRef.current?.scrollIntoView?.({ block: 'nearest' }))
+          }}>
             <span className={`dot ${x.pronto ? 'ok' : ''}`} />
             <span className="pnome">{x.nome}</span>
           </button>
         ))}
       </div>
       {p && (
-        <div className="provform">
+        <div className="provform" ref={formRef}>
           {p.nota && <div className="hint">{p.nota}</div>}
           {p.vuole_chiave && (
             <label className="campo">

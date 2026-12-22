@@ -11,6 +11,10 @@ from . import ffmpeg
 from .model import AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, Media, new_id
 
 
+# curve dei video HDR: HDR10/Dolby Vision e HLG (iPhone, molte mirrorless)
+HDR = ("smpte2084", "arib-std-b67")
+
+
 def _fps(rate: str | None) -> float:
     if not rate or rate == "0/0":
         return 0.0
@@ -111,6 +115,8 @@ def probe(path: str, media_id: str | None = None) -> Media:
         vcodec=str((v or {}).get("codec_name") or ""),
         acodec=str((a or {}).get("codec_name") or ""),
         pix_fmt=str((v or {}).get("pix_fmt") or ""),
+        hdr=trc if (trc := str((v or {}).get("color_transfer") or "")) in HDR else "",
+        full_range=str((v or {}).get("color_range") or "") == "pc",
         name=p.name,
     )
 

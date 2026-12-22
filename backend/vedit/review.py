@@ -19,8 +19,10 @@ Tre strumenti, tre domande:
 from __future__ import annotations
 
 import math
+import shutil
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import analyze, ffmpeg, render
@@ -66,14 +68,25 @@ def contact_sheet(project, output: str, count: int = 12, width: int = 320,
     """Griglia di fotogrammi della timeline, con il tempo stampato su ognuno."""
     tempi = sample_times(project, count, start, end)
     tmp = Path(tempfile.mkdtemp(prefix="vedit_sheet_"))
-    frames = []
-    for i, t in enumerate(tempi):
+    # Ogni fotogramma e' un ffmpeg quasi tutto di avvio: insieme costano meno. Non
+    # con la grafica html (la fotografa un browser solo) ne' con poca memoria.
+    html = any(c.type == "html" for t in project.tracks for c in t.clips)
+    libera = render.memoria_libera()
+    insieme = 1 if html else 4 if libera is None else max(1, min(4, libera // (500 * 2**20)))
+
+    def uno(voce: tuple[int, float]) -> tuple[float, str]:
+        i, t = voce
         f = tmp / f"{i:03d}.jpg"
         render.render_frame(project, t, str(f), width, use_proxy)
-        frames.append((t, str(f)))
+        return t, str(f)
 
-    res = griglia([(f"{i}  {_timecode(t)}", f) for i, (t, f) in enumerate(frames)],
-                  output, cols)
+    try:
+        with ThreadPoolExecutor(max_workers=insieme) as ex:
+            frames = list(ex.map(uno, enumerate(tempi)))
+        res = griglia([(f"{i}  {_timecode(t)}", f) for i, (t, f) in enumerate(frames)],
+                      output, cols)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     return {"file": res["file"], "fotogrammi": len(frames),
             "tempi": tempi, "griglia": res["griglia"]}
 

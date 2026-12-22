@@ -173,6 +173,7 @@ export const api = {
   previewUrl: (start, duration, revision, height = PREVIEW_H) =>
     `/api/preview?start=${start.toFixed(3)}&duration=${duration.toFixed(3)}&height=${height}&r=${revision}`,
 
+  annullaRender: (id) => req(`/api/render/${id}`, { method: 'DELETE' }),
   render: (body) =>
     req('/api/render', {
       method: 'POST',
@@ -391,11 +392,16 @@ export function connectEvents(onEvent) {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws'
   let sock
   let closed = false
+  let retry
   const open = () => {
     sock = new WebSocket(`${proto}://${location.host}/ws`)
     sock.onmessage = (e) => onEvent(JSON.parse(e.data))
-    sock.onclose = () => { if (!closed) setTimeout(open, 1500) }
+    sock.onclose = () => {
+      if (closed) return
+      onEvent({ type: 'disconnected' })
+      retry = setTimeout(open, 1500)
+    }
   }
   open()
-  return () => { closed = true; sock && sock.close() }
+  return () => { closed = true; clearTimeout(retry); sock?.close() }
 }

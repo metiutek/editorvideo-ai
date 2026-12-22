@@ -24,6 +24,9 @@ import { impronta, sampleKf } from './util.js'
 // Effetti che il CSS riproduce fedelmente. Gli altri fanno scattare l'avviso.
 const CSS_FILTRI = new Set(['color', 'blur', 'mirror', 'vignette'])
 
+// secondi di anticipo con cui si prepara la ripresa dopo lo stacco
+const ANTICIPO = 1.2
+
 // clip generate: stanno sopra ai media della stessa traccia, come in graph.py
 const GRAFICA = new Set(['text', 'color', 'html'])
 
@@ -65,6 +68,7 @@ function filtroCss(clip, k) {
 
 /** Vero se tutto quello che c'e' sulla clip si sa rifare in CSS. */
 function fedele(clip) {
+  if (clip.type === 'adjust') return false   // corregge cio' che ha sotto: lo sa fare il render
   const fx = (clip.effects || []).filter((e) => e.enabled !== false)
   if (!fx.every((e) => CSS_FILTRI.has(e.type))) return false
   const tr = clip.transition_out
@@ -74,6 +78,7 @@ function fedele(clip) {
 
 export default function LivePlayer({
   project, playhead, seek, playing, setPlaying, onApprossimato, esatto = null,
+  velocita = 1, ciclo = null,
 }) {
   const hostRef = useRef(null)
   const elementi = useRef(new Map())     // clip id -> elemento multimediale
@@ -90,6 +95,12 @@ export default function LivePlayer({
   // ciclo, ogni suo aggiornamento lo ricostruirebbe azzerando l'orologio
   const testina = useRef(playhead)
   testina.current = playhead
+
+  // il tempo davvero raggiunto: la testina di React resta indietro fino a un
+  // decimo di secondo, e ripartire da quella a ogni modifica faceva un passo indietro
+  const raggiunto = useRef(null)
+  const cicloRef = useRef(ciclo)
+  cicloRef.current = ciclo
 
   const duration = project?.duration || 0
   const [pw, ph] = (project?.settings?.resolution || '1920x1080').split('x').map(Number)
@@ -143,8 +154,11 @@ export default function LivePlayer({
       const z = track.kind === 'video' ? livello++ : -1
       for (const c of track.clips) {
         if (c.enabled === false) continue
-        if (t < c.start - 1e-6 || t > c.end + 1e-6) continue
-        out.push({ clip: c, track, z, disegna: !invisibile(track) })
+        // le riprese che stanno per entrare si caricano prima, ferme e invisibili
+        // sul loro attacco: montarle allo stacco lasciava un buco nero a ogni taglio
+        const presto = c.type === 'media' && t < c.start - 1e-6 && t > c.start - ANTICIPO
+        if (!presto && (t < c.start - 1e-6 || t > c.end + 1e-6)) continue
+        out.push({ clip: c, track, z, disegna: !invisibile(track), presto })
       }
     }
     // stesso ordine del compilatore (graph.build_video), altrimenti l'anteprima
@@ -167,14 +181,28 @@ export default function LivePlayer({
     let ultimoSeek = 0
     // l'orologio si fissa solo quando parte la riproduzione: da li' in avanti
     // il tempo lo detta l'orologio della macchina, non i nostri aggiornamenti
-    orologio.current = { da: performance.now(), a: testina.current }
+    const da = playing && raggiunto.current != null && Math.abs(raggiunto.current - testina.current) < 0.3 * velocita
+      ? raggiunto.current : testina.current
+    orologio.current = { da: performance.now(), a: da }
+    let fermoDa = 0          // fotogrammi passati senza che cambi niente
+    let ultimoT = null
+    let ultimiIds = null
 
     const passo = () => {
       if (!vivo) return
       const o = orologio.current
       const t = playing
-        ? Math.min(duration, o.a + (performance.now() - o.da) / 1000)
+        ? Math.min(duration, o.a + ((performance.now() - o.da) / 1000) * velocita)
         : testina.current
+      raggiunto.current = playing ? t : null
+
+      const c = cicloRef.current
+      if (playing && c && c.b - c.a > 0.1 && t >= Math.min(c.b, duration) - 1e-3) {
+        orologio.current = { da: performance.now(), a: c.a }
+        seek(c.a, true)
+        requestAnimationFrame(passo)
+        return
+      }
 
       if (playing && t >= duration - 1e-3) { setPlaying(false); seek(duration) }
 
@@ -184,12 +212,30 @@ export default function LivePlayer({
         attiviRef.current = ids
         setAttivi(ora)
       }
+      // Da fermi e senza novita' non c'e' niente da rifare: si controlla ancora
+      // qualche volta (un video che finisce di caricarsi va riportato al punto),
+      // poi due volte al secondo. Prima si riscrivevano stili e tempi di ogni
+      // clip sessanta volte al secondo anche con l'editor lasciato aperto.
+      if (!playing && t === ultimoT && ids === ultimiIds) {
+        fermoDa++
+        if (fermoDa > 30 && fermoDa % 30) { requestAnimationFrame(passo); return }
+      } else fermoDa = 0
+      ultimoT = t
+      ultimiIds = ids
 
       // gli effetti del master toccano tutto il quadro, e il CSS non li rifa'
       let approssimato = (project?.master?.effects || []).some((e) => e.enabled !== false)
-      for (const { clip, track, disegna } of ora) {
+      for (const { clip, track, disegna, presto } of ora) {
         const el = elementi.current.get(clip.id)
         if (!el) continue
+        if (presto) {
+          if (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') {
+            if (!el.paused) el.pause()
+            if (Math.abs(el.currentTime - (clip.in || 0)) > 0.05) el.currentTime = clip.in || 0
+          }
+          if (el.style) el.style.opacity = '0'
+          continue
+        }
         if (disegna && !fedele(clip)) approssimato = true
 
         const tLocale = t - clip.start
@@ -207,11 +253,13 @@ export default function LivePlayer({
         }
 
         if (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') {
-          const dentro = (clip.in || 0) + tLocale * speed
+          // oltre la fine del file il browser si ferma all'ultimo fotogramma:
+          // chiedergli di piu' lo faceva cercare all'infinito
+          const dentro = Math.min((clip.in || 0) + tLocale * speed, el.duration || Infinity)
           // il riallineamento costa un seek: si fa solo quando la deriva si
           // vede, altrimenti la riproduzione singhiozza a ogni fotogramma
-          if (Math.abs(el.currentTime - dentro) > 0.15) el.currentTime = dentro
-          const r = Math.min(16, Math.max(0.0625, speed))
+          if (Math.abs(el.currentTime - dentro) > (playing ? 0.15 * Math.max(1, velocita) : 0.02)) el.currentTime = dentro
+          const r = Math.min(16, Math.max(0.0625, speed * velocita))
           if (el.playbackRate !== r) el.playbackRate = r
           if (playing && el.paused) el.play().catch(() => {})
           if (!playing && !el.paused) el.pause()
@@ -221,7 +269,9 @@ export default function LivePlayer({
           // il volume della traccia e' animabile e il cursore arriva a 2x:
           // HTMLMediaElement accetta solo 0..1 e su un valore fuori scala lancia,
           // fermando il ciclo di aggiornamento e con esso tutta l'anteprima
+          // tempi come in graph.py: il volume della traccia sulla clip, il master sulla timeline
           const vol = dbToVol(gain) * sampleKf(track.volume ?? 1, tLocale)
+            * sampleKf(project?.master?.volume ?? 1, t)
             * opacitaAudio(clip, tLocale)
           el.volume = Math.min(1, Math.max(0, vol)) || 0
         }
@@ -267,7 +317,7 @@ export default function LivePlayer({
     return () => { vivo = false; cancelAnimationFrame(id) }
     // playhead di proposito fuori: si legge da testina.current
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project, playing, duration, box, seek, setPlaying])
+  }, [project, playing, duration, box, seek, setPlaying, velocita])
 
   // le clip sparite dal DOM non devono restare in memoria
   useEffect(() => {
@@ -335,6 +385,7 @@ export default function LivePlayer({
                 </div>
               )
             }
+            if (clip.type === 'adjust') return null
             if (clip.type === 'text') return <Testo key={chiave} clip={clip} k={box.k} ref2={registra(chiave)} />
             if (clip.type === 'color') {
               return <div key={chiave} ref={registra(chiave)} className="livelayer"

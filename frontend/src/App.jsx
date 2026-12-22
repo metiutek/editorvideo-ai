@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { memo, useMemo, useCallback, useEffect, useRef, useState } from 'react'
 import { api, connectEvents } from './api.js'
 import Chat from './Chat.jsx'
 import { NuovaRaccolta, RaccolteHome, SpazioRaccolta } from './Raccolte.jsx'
@@ -18,10 +18,12 @@ import Preview from './Preview.jsx'
 import Scopes from './Scopes.jsx'
 import Copertina from './Copertina.jsx'
 import SourceMonitor from './SourceMonitor.jsx'
-import Timeline from './Timeline.jsx'
+import Timeline, { ZOOM } from './Timeline.jsx'
+import { GuidaTasti, MenuContestuale, NotaMarker } from './Guida.jsx'
+import { comandoDi, daDividere, leggiAppunti, scriviAppunti, sottoTestina, staScrivendo, tagli, vicino } from './scorciatoie.js'
 import { caricaTrascinati, importaPercorsi } from './caricamento.js'
 import { leggiTrascinati, useFineTrascinamento } from './trascina.js'
-import { clamp, conRitocco, findClip, fmt } from './util.js'
+import { allClips, clamp, conRitocco, findClip, fmt } from './util.js'
 
 const round3 = (v) => Math.round(v * 1000) / 1000
 
@@ -34,7 +36,7 @@ const MEDIA_EXT = /\.(mp4|mov|mkv|avi|webm|m4v|mpe?g|wmv|flv|ts|mp3|wav|aac|m4a|
 // Le misure dei pannelli restano tra una sessione e l'altra. Vengono rilette
 // entro i limiti di adesso: una misura salvata da una versione precedente puo'
 // essere fuori scala e mandare i comandi fuori dalla loro riga.
-const LIMITS = { bin: [170, 520], inspector: [240, 600], timeline: [120, 1400], trackH: [44, 140] }
+const LIMITS = { bin: [190, 520], inspector: [240, 600], timeline: [120, 1400], trackH: [44, 140] }
 
 const loadSizes = () => {
   let saved = {}
@@ -46,6 +48,23 @@ const loadSizes = () => {
   return saved
 }
 
+// Durante la riproduzione la testina ridisegna App dieci volte al secondo: i
+// pannelli che non la guardano restano fermi.
+const ChatM = memo(Chat)
+const MediaBinM = memo(MediaBin)
+const LibraryM = memo(Library)
+
+/** Una funzione con identita' fissa che esegue sempre la versione di adesso. */
+function useStabile(fn) {
+  const r = useRef(fn)
+  r.current = fn
+  return useCallback((...a) => r.current(...a), [])
+}
+
+const leggiScelta = (chiave) => { try { return localStorage.getItem(chiave) } catch { return null } }
+const scriviScelta = (chiave, v) => { try { localStorage.setItem(chiave, v) } catch { /* solo questa sessione */ } }
+const VUOTO = []
+
 export default function App() {
   const [sys, setSys] = useState(null)
   const [project, setProject] = useState(null)
@@ -54,20 +73,38 @@ export default function App() {
   const [raccolta, setRaccolta] = useState(null)
   const [raccoltaAperta, setRaccoltaAperta] = useState(null)
   const [revision, setRevision] = useState('0')
-  const [selected, setSelected] = useState(null)
+  // le clip selezionate; l'ultima e' quella che i pannelli mostrano e modificano
+  const [selezione, setSelezione] = useState(VUOTO)
+  const selected = selezione.length ? selezione[selezione.length - 1] : null
+  const setSelected = useCallback((id) => setSelezione(id ? [id] : VUOTO), [])
+  const [tratto, setTratto] = useState(null)       // {a, b}: attacco e stacco, uno dei due puo' mancare
+  const [menu, setMenu] = useState(null)           // tasto destro: {x, y, clip | traccia | marker}
+  const [notaMarker, setNotaMarker] = useState(null)
+  const [velocita, setVelocita] = useState(1)
+  // clip tagliate: restano in timeline, sbiadite, finche' non si incollano
+  const [tagliate, setTagliate] = useState(VUOTO)
+  const codaAppunti = useRef(Promise.resolve())
+  const [inCiclo, setInCiclo] = useState(false)
+  const [aggancio, setAggancio] = useState(() => leggiScelta('vedit.aggancio') !== 'no')
+  const comandiTimeline = useRef({})
+  const comandiSorgente = useRef(null)
   // effetto sotto il mouse nel catalogo: il monitor lo mostra applicato senza
   // che il progetto cambi, cosi' si sceglie guardando invece di provare e annullare
   const [provaFx, setProvaFx] = useState(null)
   // diretta: compone il browser, si parte subito ma alcuni effetti non si
   // vedono. fedele: lo renderizza ffmpeg, esatto ma si aspetta.
   const [diretta, setDiretta] = useState(
-    () => localStorage.getItem('vedit.diretta') !== 'no')
+    () => {
+      try { return localStorage.getItem('vedit.diretta') !== 'no' } catch { return true }
+    })
   const [playhead, setPlayhead] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [pxPerSec, setPxPerSec] = useState(70)
   const [error, setError] = useState(null)
   // col puntatore sopra l'avviso non sparisce: si fa in tempo a leggerlo e copiarlo
   const [erroreFermo, setErroreFermo] = useState(false)
+  const [offline, setOffline] = useState(false)
+  const [proxyPending, setProxyPending] = useState(false)
   const [busy, setBusy] = useState(null)
   const [dialog, setDialog] = useState(null)     // 'new' | 'open' | 'import' | 'render' | 'particelle' | 'formato' | 'voce' | 'genera' | 'pubblica'
   const [job, setJob] = useState(null)
@@ -115,7 +152,7 @@ export default function App() {
   const seqRef = useRef(0)
 
   useEffect(() => {
-    localStorage.setItem('vedit.layout', JSON.stringify(sizes))
+    try { localStorage.setItem('vedit.layout', JSON.stringify(sizes)) } catch { /* session only */ }
   }, [sizes])
 
   /**
@@ -146,19 +183,50 @@ export default function App() {
     // Il progetto cambia anche senza un clic qui dentro: l'assistente, un
     // agente via MCP (open_ui), un'altra finestra. Il server avvisa e la UI
     // ricarica lo stato: senza questo la timeline restava ferma a guardare.
-    let ricarica = null
-    const aggiorna = () => {
-      if (ricarica) return
-      ricarica = api.project().then((r) => { ricarica = null; applyState(r) })
-        .catch(() => { ricarica = null })
+    // Non perdere l'ultimo evento se arriva durante una richiesta in corso.
+    let inCorso = false
+    let daRipetere = false
+    let connesso = false
+    let generazione = 0
+    const aggiorna = async () => {
+      if (inCorso) { daRipetere = true; return }
+      inCorso = true
+      do {
+        daRipetere = false
+        const iniziale = generazione
+        try {
+          const r = await api.project()
+          if (iniziale === generazione) applyState(r)
+        } catch (e) {
+          if (iniziale === generazione) setError(e.message)
+        }
+      } while (daRipetere)
+      inCorso = false
     }
     return connectEvents((ev) => {
+      if (ev.type === 'disconnected') {
+        setOffline(true)
+        setPlaying(false)
+      }
+      if (ev.type === 'hello') {
+        setOffline(false)
+        if (connesso) {
+          // Un server riavviato puo' ripartire da una sequenza piu' bassa.
+          generazione++
+          setProxyPending(false)
+          seqRef.current = 0
+          aggiorna()
+          api.llm().then(setLlmSt).catch(() => {})
+          api.domanda().then((r) => setDomanda(r.domanda || null)).catch(() => {})
+        } else if (ev.seq > seqRef.current) aggiorna()
+        connesso = true
+      }
       if (ev.type === 'render') setJob(ev.job)
       if (ev.type === 'domande') { setDomanda({ id: ev.id, domande: ev.domande }); setRightTab('chat') }
       if (ev.type === 'domande_chiuse') setDomanda((d) => (d && d.id === ev.id ? null : d))
       if (ev.type === 'proxies') {
         // anche in caso di errore: altrimenti l'avviso "genero i proxy" resta li' per sempre
-        setBusy(null)
+        setProxyPending(false)
         if (ev.state === 'error') setError(`proxies failed: ${ev.error}`)
         else aggiorna()   // i media adesso hanno il proxy: le anteprime lo usano
       }
@@ -174,12 +242,13 @@ export default function App() {
       }
       // l'evento porta solo il numero: se e' piu' nuovo di quello che si vede,
       // si chiede lo stato. Le proprie operazioni arrivano gia' con la risposta.
-      if ((ev.type === 'project' || ev.type === 'hello') && ev.seq > seqRef.current) aggiorna()
+      if (ev.type === 'project' && ev.seq > seqRef.current) aggiorna()
     })
   }, [applyState])
 
   useEffect(() => {
-    if (!error || erroreFermo) return
+    if (!error) { setErroreFermo(false); return }
+    if (erroreFermo) return
     const t = setTimeout(() => setError(null), 6000)
     return () => clearTimeout(t)
   }, [error, erroreFermo])
@@ -190,8 +259,10 @@ export default function App() {
   const ask = useCallback((opts) => setConfirm(opts), [])
 
   // avviso che sparisce da solo (le operazioni lunghe usano setBusy direttamente)
+  const [detto, setDetto] = useState(null)   // l'ultimo messaggio breve: e' un esito, non un'attesa
   const flash = useCallback((msg, ms = 2500) => {
     setBusy(msg)
+    setDetto(msg)
     setTimeout(() => setBusy((b) => (b === msg ? null : b)), ms)
   }, [])
 
@@ -210,7 +281,18 @@ export default function App() {
     if (!fromPlayer && playing) setPlaying(false)
   }, [project?.duration, playing])
 
-  const selectedClip = project && selected ? findClip(project, selected) : null
+  // la velocita' vale per la riproduzione in corso
+  useEffect(() => { if (!playing) setVelocita(1) }, [playing])
+
+  const selectedClip = useMemo(() => selected ? findClip(project, selected) : null, [project, selected])
+
+  useEffect(() => {
+    // le clip sparite (annulla, assistente) escono dalla selezione
+    const vive = selezione.filter((id) => findClip(project, id))
+    if (vive.length !== selezione.length) setSelezione(vive.length ? vive : VUOTO)
+    if (playheadRef.current > (project?.duration || 0)) seek(project?.duration || 0)
+    if (!project?.duration) setPlaying(false)
+  }, [selezione, project, project?.duration, seek])
 
   // testo che si sta scrivendo nell'inspector: l'anteprima lo mostra subito,
   // prima che set_text torni dal server (Inspector.TextPanel)
@@ -361,79 +443,252 @@ export default function App() {
     lavoraImport((o) => caricaTrascinati(apiImport, voci, o))
   }
 
-  // ---- scorciatoie da tastiera --------------------------------------------
+  // ---- comandi: tastiera, menu contestuale e pulsanti -----------------------
+  const nuovaTestina = (t) => { playheadRef.current = Math.max(0, t); setPlayhead(playheadRef.current) }
+
+  /** Copia nel blocco appunti; ritorna il pacchetto. */
+  const copia = async (ids) => {
+    const pacco = await run('copy_clips', { clip_ids: ids })
+    scriviAppunti(pacco)
+    return pacco
+  }
+  // video e suo audio contano per uno: chi ha preso una clip non ne vede "2"
+  const contate = (pacco) => new Set(pacco.clips.map((v) => v.clip.link || v.clip.id)).size
+  const quante = (n) => `${n} clip${n === 1 ? '' : 's'}`
+
   // K tenuto premuto: con J e L si va di un fotogramma, come in Premiere e Avid
   const kTenuto = useRef(false)
   useEffect(() => {
-    const su = (e) => { if (e.key.toLowerCase() === 'k') kTenuto.current = false }
+    const su = (e) => { if (e.type === 'blur' || e.key.toLowerCase() === 'k') kTenuto.current = false }
     window.addEventListener('keyup', su)
     window.addEventListener('blur', su)
     return () => { window.removeEventListener('keyup', su); window.removeEventListener('blur', su) }
   }, [])
-  useEffect(() => {
-    const onKey = (e) => {
-      const tag = e.target.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-      if (document.querySelector('.spazio, .overlay')) return
-      const step = 1 / (project?.settings?.fps || 30)
-      const fallito = (err) => setError(err.message)
-      const sel = selected ? findClip(project, selected) : null
-      // trim da tastiera sulla clip selezionata: Q/W ripple fino alla testina,
-      // , e . slip di un fotogramma (Maiusc: dieci), Ctrl+frecce slide
-      const trimTasto = {
-        q: () => run('ripple_trim', { clip_id: sel.id, edge: 'start', delta: round3(playheadRef.current - sel.start) })
-          .then(() => seek(sel.start)).catch(fallito),
-        w: () => run('ripple_trim', { clip_id: sel.id, edge: 'end', delta: round3(playheadRef.current - sel.end) })
-          .catch(fallito),
-        ',': () => run('slip_clip', { clip_id: sel.id, delta: round3(-step * (e.shiftKey ? 10 : 1)) }).catch(fallito),
-        '.': () => run('slip_clip', { clip_id: sel.id, delta: round3(step * (e.shiftKey ? 10 : 1)) }).catch(fallito),
-      }
-      // con Maiusc la tastiera italiana manda ; e :, quella americana < e >
-      trimTasto[';'] = trimTasto['<'] = () => run('slip_clip', { clip_id: sel.id, delta: round3(-step * 10) }).catch(fallito)
-      trimTasto[':'] = trimTasto['>'] = () => run('slip_clip', { clip_id: sel.id, delta: round3(step * 10) }).catch(fallito)
-      if ((e.ctrlKey || e.metaKey) && sel && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        e.preventDefault()
-        run('slide_clip', { clip_id: sel.id, delta: round3((e.key === 'ArrowLeft' ? -1 : 1) * step * (e.shiftKey ? 10 : 1)) })
-          .catch(fallito)
-        return
-      }
-      if (sel && !e.ctrlKey && !e.metaKey && !e.altKey && trimTasto[e.key.toLowerCase()]) {
-        e.preventDefault(); trimTasto[e.key.toLowerCase()](); return
-      }
-      const act = {
-        // J/K/L: L avanti, K ferma, J indietro di un secondo; con K tenuto, un fotogramma
-        k: () => { kTenuto.current = true; setPlaying(false) },
-        l: () => (kTenuto.current ? seek(playheadRef.current + step) : setPlaying(true)),
-        j: () => { setPlaying(false); seek(playheadRef.current - (kTenuto.current ? step : 1)) },
-        ' ': () => setPlaying((p) => !p),
-        ArrowLeft: () => seek(playheadRef.current - (e.shiftKey ? 1 : step)),
-        ArrowRight: () => seek(playheadRef.current + (e.shiftKey ? 1 : step)),
-        Home: () => seek(0),
-        End: () => seek(project?.duration || 0),
-        s: () => selected && run('split_clip', { clip_id: selected, at: playheadRef.current })
-          .catch((err) => setError(err.message)),
-        Delete: () => selected && run('remove_clip', { clip_id: selected, ripple: e.shiftKey })
-          .then(() => setSelected(null)).catch((err) => setError(err.message)),
-        '+': () => setPxPerSec((p) => clamp(p * 1.25, 8, 600)),
-        '-': () => setPxPerSec((p) => clamp(p / 1.25, 8, 600)),
-      }
-      if (e.ctrlKey && e.key.toLowerCase() === 'z') {
-        e.preventDefault(); run('undo').catch((err) => setError(err.message)); return
-      }
-      if (e.ctrlKey && e.key.toLowerCase() === 'y') {
-        e.preventDefault(); run('redo').catch((err) => setError(err.message)); return
-      }
-      if (e.ctrlKey && e.key.toLowerCase() === 's') {
-        e.preventDefault()
-        if (project) run('save', {}).then(() => flash('project saved')).catch((err) => setError(err.message))
-        return
-      }
-      const fn = act[e.key] || (e.key.length === 1 && !e.ctrlKey && !e.metaKey && act[e.key.toLowerCase()])
-      if (fn) { e.preventDefault(); fn() }
+
+  /**
+   * Esegue un comando per nome (scorciatoie.js). Un posto solo: tasto, voce di
+   * menu e pulsante fanno la stessa cosa. Ritorna false se adesso non fa niente.
+   */
+  const esegui = (id) => {
+    const fallito = (e) => setError(e.message)
+    const fps = project?.settings?.fps || 30
+    const step = 1 / fps
+    const t = playheadRef.current
+    const durata = project?.duration || 0
+    const sel = selectedClip
+    // passi sulla griglia dei fotogrammi: sommando 1/fps la testina finiva fra due
+    const passo = (n) => seek(Math.round(t * fps + n) / fps)
+    const conSel = (fn) => { if (!selezione.length) return false; fn(); return true }
+    const opSel = (op, args = {}) => conSel(() => run(op, { clip_ids: selezione, ...args }).catch(fallito))
+    const opClip = (op, args) => { if (!sel) return false; run(op, { clip_id: sel.id, ...args }).catch(fallito); return true }
+    const dividi = (ids) => run('split_at', { at: t, ...(ids ? { clip_ids: ids } : {}) }).catch(fallito)
+    // Copia e incolla in fila: premuti di corsa le richieste si scavalcavano, e
+    // si incollava quello che c'era negli appunti prima
+    const inCoda = (fn) => { codaAppunti.current = codaAppunti.current.then(fn).catch(fallito) }
+    const incolla = (insert) => inCoda(() => {
+      const pacco = leggiAppunti()
+      if (!pacco) { flash('the clipboard is empty: copy a clip first'); return }
+      const lungo = Math.max(...pacco.clips.map((v) => v.clip.start + v.clip.duration))
+        - Math.min(...pacco.clips.map((v) => v.clip.start))
+      const qui = playheadRef.current
+      const originali = pacco.tagliate || []
+      return run('paste_clips', { pack: pacco, at: qui, insert, remove: originali }).then((ids) => {
+        // spostate: gli appunti restano buoni per altre copie, le originali no
+        if (originali.length) scriviAppunti({ ...pacco, tagliate: undefined })
+        setTagliate(VUOTO)
+        setSelezione(ids)
+        nuovaTestina(qui + lungo)     // incollando ancora, la copia dopo va in fila
+      })
+    })
+    const segna = (lato) => setTratto((x) => {
+      const n = { a: x?.a ?? null, b: x?.b ?? null, [lato]: t }
+      // attacco oltre lo stacco: l'altro capo non vale piu'
+      if (n.a != null && n.b != null && n.b - n.a < step / 2) n[lato === 'a' ? 'b' : 'a'] = null
+      return n
+    })
+    const togliTratto = (ripple) => {
+      if (!tratto) return false
+      run('remove_range', { start: tratto.a ?? 0, end: tratto.b ?? durata, ripple })
+        .then(() => { if (ripple) { nuovaTestina(tratto.a ?? 0); setTratto(null) } }).catch(fallito)
+      return true
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [project, selected, run, seek, flash])
+    const elimina = (ripple) => (selezione.length
+      ? (opSel('remove_clips', { ripple }), true) : togliTratto(ripple))
+    const salta = (dove) => { if (dove == null) return false; seek(dove); return true }
+    const istantiMarker = (project?.markers || []).map((m) => m.t)
+
+    const fn = {
+      play: () => (durata ? setPlaying((p) => !p) : false),
+      avanti: () => {
+        if (kTenuto.current) { passo(1); return }
+        if (!durata) return
+        if (playing) setVelocita((v) => Math.min(8, v * 2)); else setPlaying(true)
+      },
+      ferma: () => { kTenuto.current = true; setPlaying(false) },
+      indietro: () => (kTenuto.current ? passo(-1) : seek(t - 1)),
+      'fotogramma-': () => passo(-1), 'fotogramma+': () => passo(1),
+      'secondo-': () => seek(t - 1), 'secondo+': () => seek(t + 1),
+      'taglio-': () => salta(vicino(tagli(project), t, -1)),
+      'taglio+': () => salta(vicino(tagli(project), t, 1)),
+      inizio: () => seek(0), fine: () => seek(durata),
+      schermo: () => {
+        if (document.fullscreenElement) document.exitFullscreen()
+        else document.querySelector('.center .preview')?.requestFullscreen?.().catch(fallito)
+      },
+
+      copia: () => conSel(() => inCoda(() => copia(selezione).then((p) => {
+        setTagliate(VUOTO); flash(`${quante(contate(p))} copied`, 1500)
+      }))),
+      // La clip non sparisce subito: resta sbiadita dov'e' e si sposta quando si
+      // incolla. Tolta al volo sembrava cancellata, e un taglia senza incolla la perdeva.
+      taglia: () => conSel(() => inCoda(() => copia(selezione).then((p) => {
+        const ids = p.clips.map((v) => v.clip.id)
+        scriviAppunti({ ...p, tagliate: ids })
+        setTagliate(ids)
+        flash(`${quante(contate(p))} cut: Ctrl+V moves ${contate(p) === 1 ? 'it' : 'them'} to the playhead, Esc cancels. To split, press S`, 5000)
+      }))),
+      incolla: () => incolla(false), 'incolla-inserendo': () => incolla(true),
+      'incolla-attributi': () => {
+        const pacco = leggiAppunti()
+        if (!pacco) { flash('copy a clip first, then paste its attributes here'); return }
+        if (!selezione.length) { flash('select the clips that receive the attributes'); return }
+        run('paste_attributes', { source: pacco.clips[0].clip, clip_ids: selezione })
+          .then((ids) => flash(`attributes pasted on ${quante(ids.length)}`, 1500)).catch(fallito)
+      },
+      duplica: () => conSel(() => run('duplicate_clips', { clip_ids: selezione }).then(setSelezione).catch(fallito)),
+      tutto: () => setSelezione(allClips(project).map((c) => c.id)),
+      niente: () => {
+        if (tagliate.length) {
+          const pacco = leggiAppunti()
+          if (pacco) scriviAppunti({ ...pacco, tagliate: undefined })
+          setTagliate(VUOTO)
+          return
+        }
+        if (!selezione.length) return false
+        setSelezione(VUOTO)
+      },
+      'sotto-testina': () => { const c = sottoTestina(project, t); if (c) setSelected(c) },
+
+      dividi: () => {
+        const ids = daDividere(project, selezione, t)
+        if (ids.length) dividi(ids)
+        else flash(selezione.length ? 'the playhead is outside the selected clip' : 'no clip under the playhead')
+      },
+      'dividi-tutte': () => dividi(null),
+      elimina: () => elimina(false), 'elimina-ripple': () => elimina(true),
+      'ripple-testa': () => sel && run('ripple_trim', { clip_id: sel.id, edge: 'start', delta: round3(t - sel.start) })
+        .then(() => seek(sel.start)).catch(fallito),
+      'ripple-coda': () => opClip('ripple_trim', { edge: 'end', delta: round3(t - (sel?.end || 0)) }),
+      'sposta-': () => opSel('move_clips', { delta: -step }), 'sposta+': () => opSel('move_clips', { delta: step }),
+      'sposta--': () => opSel('move_clips', { delta: -10 * step }), 'sposta++': () => opSel('move_clips', { delta: 10 * step }),
+      // le tracce audio si leggono dall'alto in basso, quelle video al contrario
+      'traccia+': () => opSel('move_clips', { layers: suAudio(project, selezione) ? -1 : 1 }),
+      'traccia-': () => opSel('move_clips', { layers: suAudio(project, selezione) ? 1 : -1 }),
+      'slip-': () => opClip('slip_clip', { delta: round3(-step) }), 'slip+': () => opClip('slip_clip', { delta: round3(step) }),
+      'slip--': () => opClip('slip_clip', { delta: round3(-10 * step) }), 'slip++': () => opClip('slip_clip', { delta: round3(10 * step) }),
+      'slide-': () => opClip('slide_clip', { delta: round3(-step) }), 'slide+': () => opClip('slide_clip', { delta: round3(step) }),
+      'slide--': () => opClip('slide_clip', { delta: round3(-10 * step) }), 'slide++': () => opClip('slide_clip', { delta: round3(10 * step) }),
+      accendi: () => opSel('enable_clips', { enabled: sel?.enabled === false }),
+      collega: () => conSel(() => (sel?.link
+        ? run('unlink_clip', { clip_id: sel.id }).then(() => flash('picture and sound unlinked', 1500))
+        : run('link_clips', { clip_ids: selezione }).then(() => flash('linked', 1500))).catch(fallito)),
+      transizione: () => conSel(() => applyTransition('dissolve', 0.5)),
+      regolazione: () => run('add_adjustment', { start: t, effects: [{ type: 'grade', params: {} }] })
+        .then((c) => { setSelected(c.id); setRightTab('props') }).catch(fallito),
+      titolo: () => run('add_text', { text: 'Text', start: t, duration: 3 }).then((c) => setSelected(c.id)).catch(fallito),
+
+      'segna-in': () => segna('a'), 'segna-out': () => segna('b'),
+      'vai-in': () => salta(tratto?.a), 'vai-out': () => salta(tratto?.b),
+      'togli-tratto': () => setTratto(null),
+      marker: () => run('add_marker', { t }).then(() => flash('marker added: double-click it to write a note', 2000)).catch(fallito),
+      'marker+': () => salta(vicino(istantiMarker, t, 1)), 'marker-': () => salta(vicino(istantiMarker, t, -1)),
+
+      'zoom+': () => setPxPerSec((p) => clamp(p * 1.25, ...ZOOM)), 'zoom-': () => setPxPerSec((p) => clamp(p / 1.25, ...ZOOM)),
+      adatta: () => comandiTimeline.current.adatta?.(),
+      aggancio: () => {
+        setAggancio(!aggancio); scriviScelta('vedit.aggancio', aggancio ? 'no' : 'si')
+        flash(`snapping ${aggancio ? 'off' : 'on'}`, 1200)
+      },
+
+      annulla: () => run('undo').catch(fallito), ripeti: () => run('redo').catch(fallito),
+      salva: () => run('save', {}).then(() => flash('project saved')).catch(fallito),
+      apri: () => setDialog('open'), importa: () => setDialog('import'),
+      esporta: () => (durata ? setDialog('render') : flash('nothing to export: the timeline is empty')),
+      guida: () => setDialog('guida'),
+    }[id]
+    return fn ? fn() !== false : false
+  }
+
+  const alTasto = useStabile((e) => {
+    if (e.defaultPrevented || e.isComposing) return
+    if (staScrivendo(e.target, e)) return
+    // un pulsante raggiunto con Tab si preme con lo spazio, come ovunque
+    if (e.key === ' ' && e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible')) return
+    if (document.querySelector('.spazio, .overlay, .menu-voci')) return
+    const id = comandoDi(e)
+    if (!id) return
+    if (!project && !['apri', 'guida'].includes(id)) return
+    // testo evidenziato nella pagina (la chat, un errore): Ctrl+C copia quello
+    if (id === 'copia' && String(window.getSelection?.() || '')) return
+    // tenendo premuto si ripetono solo gli spostamenti: un Ctrl+V lungo non
+    // deve incollare venti volte
+    if (e.repeat && !/^(fotogramma|secondo|taglio|sposta|slip|slide|zoom|annulla|ripeti|indietro)|^avanti$/.test(id)) {
+      e.preventDefault(); return
+    }
+    if (e.repeat && id === 'avanti' && !kTenuto.current) return
+    if (tab === 'source' && comandiSorgente.current?.(id)) { e.preventDefault(); return }
+    if (esegui(id) || !['niente'].includes(id)) e.preventDefault()
+  })
+  useEffect(() => {
+    window.addEventListener('keydown', alTasto)
+    return () => window.removeEventListener('keydown', alTasto)
+  }, [alTasto])
+
+  const apriMenu = useStabile((m) => {
+    if (m.clip && !selezione.includes(m.clip)) setSelected(m.clip)
+    if (m.t != null) seek(m.t)
+    setMenu(m)
+  })
+  const vociMenu = () => {
+    const v = (id, testo, icona, extra = {}) => ({ id, testo, icona, fn: () => esegui(id), ...extra })
+    const appunti = !!leggiAppunti()
+    if (menu.marker) {
+      const m = menu.marker
+      return [
+        { testo: 'edit the note…', icona: 'testo', fn: () => setNotaMarker(m) },
+        { testo: 'delete the marker', icona: 'cestino', danger: true,
+          fn: () => run('remove_marker', { marker_id: m.id }).catch((e) => setError(e.message)) },
+      ]
+    }
+    if (menu.traccia) {
+      const tr = project.tracks.find((x) => x.id === menu.traccia)
+      return [
+        v('incolla', 'paste here', 'copia', { spento: !appunti }),
+        v('incolla-inserendo', 'paste and push forward', 'copia', { spento: !appunti }),
+        null,
+        { testo: 'select the clips of this track', icona: 'riquadro', spento: !tr?.clips.length,
+          fn: () => setSelezione(tr.clips.map((c) => c.id)) },
+        { testo: 'close the gaps', icona: 'libreria', spento: !tr?.clips.length || tr.locked,
+          fn: () => run('close_gaps', { track_id: tr.id })
+            .then((n) => flash(n ? `${quante(n)} moved` : 'no gaps on this track')).catch((e) => setError(e.message)) },
+        null, v('marker', 'add a marker', 'memoria'), v('titolo', 'add a title', 'testo'), v('regolazione', 'add an adjustment layer', 'regolazione'),
+      ]
+    }
+    const c = findClip(project, menu.clip)
+    if (!c) return []
+    return [
+      v('taglia', 'cut', 'taglia'), v('copia', 'copy', 'copia'), v('incolla', 'paste', 'copia', { spento: !appunti }),
+      v('incolla-attributi', 'paste attributes', 'color', { spento: !appunti }), v('duplica', 'duplicate', 'copia'),
+      null,
+      v('dividi', 'split at the playhead', 'taglia', { spento: !daDividere(project, selezione, playheadRef.current).length }),
+      v('collega', c.link ? 'unlink picture and sound' : 'link picture and sound', 'link', { spento: !c.link && selezione.length < 2 }),
+      v('accendi', c.enabled === false ? 'turn on' : 'turn off', c.enabled === false ? 'occhio' : 'occhioNo'),
+      { testo: 'properties', icona: 'proprieta', fn: () => setRightTab('props') },
+      { testo: 'ask the assistant about it', icona: 'assistente', fn: () => aggiungiRif({ kind: 'clip', id: c.id }) },
+      null,
+      v('elimina', 'delete', 'cestino', { danger: true }), v('elimina-ripple', 'delete and close the gap', 'cestino', { danger: true }),
+    ]
+  }
 
   const startRender = (body) =>
     api.render(body).then(setJob).catch((e) => setError(e.message))
@@ -447,19 +702,24 @@ export default function App() {
     if (dialog === 'render') return
     if (job.state === 'done') flash(`exported: ${job.output}`, 6000)
     else if (job.state === 'error') setError(`export failed: ${job.error}`)
+    else if (job.state === 'cancelled') flash('export stopped')
   }, [job, dialog, flash])
 
   /** Progetto appena creato o aperto: stato nuovo, testina e selezione a zero. */
   const progettoAperto = useCallback((r) => {
     applyState(r)
     setSelected(null)
+    setTratto(null)
+    setTagliate(VUOTO)
+    setMenu(null)
+    setPlaying(false)
     setPlayhead(0)
     playheadRef.current = 0
     setSource(null)
     setTab('program')
     if (r.recenti) setSys((s) => (s ? { ...s, recenti: r.recenti } : s))
     if (r.raccolte) setSys((s) => (s ? { ...s, raccolte: r.raccolte } : s))
-  }, [applyState])
+  }, [applyState, setSelected])
   // un progetto nuovo riparte senza stile di montaggio: quello del progetto
   // prima non e' una scelta fatta per questo
   const progettoNuovo = useCallback((r) => {
@@ -499,6 +759,29 @@ export default function App() {
     api.openProject(p).then((r) => { progettoAperto(r); setRaccoltaAperta(null) })
       .catch((e) => setError(e.message))
   }, [path, progettoAperto])
+
+  // funzioni con identita' fissa per i pannelli in memo
+  const fermaImportazione = useStabile(() => fermaImport.current?.abort())
+  const importaFile = useStabile(importFiles)
+  const apriSorgente = useStabile((m) => { setPlaying(false); setSource(m); setTab('source') })
+  const aggiungiBlocco = useStabile((block, vars) => run('add_block', { block, vars, start: playheadRef.current })
+    .catch((e) => setError(e.message)))
+  const transizioneScelta = useStabile((type, dur) => applyTransition(type, dur))
+  const vai = useStabile(seek)
+  const nuoviStili = useStabile((l) => setSys((x) => (x ? { ...x, stili: l } : x)))
+  const rispostaDomanda = useStabile((risposte) => {
+    const d = domanda
+    setDomanda(null)
+    if (d) api.rispondi(d.id, risposte).catch((e) => setError(e.message))
+  })
+  const scegliArea = useStabile((v) => {
+    const next = typeof v === 'function' ? v(pickArea) : v
+    setPickArea(next)
+    if (next) { setTab('program'); setPlaying(false) }
+  })
+  const ciclo = useMemo(() => (inCiclo ? { a: tratto?.a ?? 0, b: tratto?.b ?? (project?.duration || 0) } : null),
+    [inCiclo, tratto, project?.duration])
+  const divisibili = project ? daDividere(project, selezione, playhead).length : 0
 
   return (
     <div
@@ -551,10 +834,10 @@ export default function App() {
         <span className="sep" />
         <button className="ghost act sky" disabled={!project} title="New video track"
           onClick={() => run('add_track', { kind: 'video' }).catch((e) => setError(e.message))}>
-          <Icon name="video" />video track</button>
+          <Icon name="video" />video</button>
         <button className="ghost act mint" disabled={!project} title="New audio track"
           onClick={() => run('add_track', { kind: 'audio' }).catch((e) => setError(e.message))}>
-          <Icon name="audio" />audio track</button>
+          <Icon name="audio" />audio</button>
         <button className="ghost act grape" disabled={!project} title="Title at the playhead"
           onClick={() => run('add_text', { text: 'Text', start: playhead, duration: 3 })
             .then((c) => setSelected(c.id)).catch((e) => setError(e.message))}>
@@ -563,7 +846,12 @@ export default function App() {
           title="Animated HTML/CSS/JS graphics at the playhead: plays live right here"
           onClick={() => run('add_html', { start: playhead, duration: 4 })
             .then((c) => setSelected(c.id)).catch((e) => setError(e.message))}>
-          <Icon name="codice" />html graphics</button>
+          <Icon name="codice" />graphics</button>
+        <button className="ghost act grape" disabled={!project}
+          title="Adjustment layer: one colour grade for everything below it, from the playhead on"
+          onClick={() => run('add_adjustment', { start: playhead, effects: [{ type: 'grade', params: {} }] })
+            .then((c) => { setSelected(c.id); setRightTab('props') }).catch((e) => setError(e.message))}>
+          <Icon name="regolazione" />adjust</button>
         <button className="ghost act mint" disabled={!project}
           title="Voiceover from text: AI or local text-to-speech, at the playhead"
           onClick={() => setDialog('voce')}>
@@ -578,6 +866,8 @@ export default function App() {
           onSuMisura={() => setDialog('particelle')} />
         </div>
 
+        <button className="icon" title="Keyboard shortcuts (?)" aria-label="keyboard shortcuts"
+          onClick={() => setDialog('guida')}><Icon name="tastiera" /></button>
         <span className="spacer" />
         {project && raccolta && (
           <button className="ghost ch-badge" title={`Collection: ${raccolta.path}
@@ -597,9 +887,12 @@ Its memory and reference images reach the assistant in every video`}
             flash={flash} onFatto={progettiCambiati} onChiudi={chiudiProgetto}
             titolo="This project: rename, duplicate, move, delete, close" />
         )}
-        <button className="ghost" disabled={!project}
+        <button className="ghost" disabled={!project || proxyPending}
           title="Make low-resolution copies: much faster previews"
-          onClick={() => { setBusy('building proxies…'); api.buildProxies() }}>
+          onClick={() => {
+            setProxyPending(true)
+            api.buildProxies().catch((e) => { setProxyPending(false); setError(e.message) })
+          }}>
           <Icon name="proxy" />proxy</button>
         <button className="ghost" disabled={!project}
           title="Publish an exported video to YouTube or TikTok"
@@ -624,23 +917,20 @@ Its memory and reference images reach the assistant in every video`}
             {leftTab === 'web' && project ? (
               <Web run={run} setError={setError} flash={flash} />
             ) : leftTab === 'media' ? (
-              <MediaBin project={project} run={run} setError={setError} uploading={uploading}
-                onAnnulla={() => fermaImport.current?.abort()}
-                onImport={importFiles} ask={ask}
-                onOpenSource={(m) => { setSource(m); setTab('source') }} />
+              <MediaBinM project={project} run={run} setError={setError} uploading={uploading}
+                onAnnulla={fermaImportazione}
+                onImport={importaFile} ask={ask}
+                onOpenSource={apriSorgente} />
             ) : (
-              <Library library={sys?.library} blocks={sys?.blocchi} clip={selectedClip} setError={setError}
-                onProva={setProvaFx}
-                onPreset={applyPreset}
-                onBlock={(block, vars) => run('add_block', { block, vars, start: playhead })
-                  .catch((e) => setError(e.message))}
-                onTransition={(type, dur) => applyTransition(type, dur)} />
+              <LibraryM library={sys?.library} blocks={sys?.blocchi} clip={selectedClip} setError={setError}
+                onProva={setProvaFx} onPreset={applyPreset} onBlock={aggiungiBlocco}
+                onTransition={transizioneScelta} />
             )}
             <a className="firma" href="https://metiu.xyz/" target="_blank" rel="noreferrer">
               made by metiu.xyz</a>
           </div>
         </div>
-        <Divider onDrag={(dx) => setSizes((s) => ({ ...s, bin: clamp(s.bin + dx, 170, 520) }))} />
+        <Divider onDrag={(dx) => setSizes((s) => ({ ...s, bin: clamp(s.bin + dx, 190, 520) }))} />
 
         <div className="center">
           <div className="tabs">
@@ -662,7 +952,7 @@ Its memory and reference images reach the assistant in every video`}
             <div className="preview" />
           ) : tab === 'source' && source ? (
             <SourceMonitor media={source} tracks={project?.tracks || []} run={run}
-              setError={setError} playhead={playhead}
+              setError={setError} playhead={playhead} comandi={comandiSorgente}
               onClose={() => { setSource(null); setTab('program') }} />
           ) : (
             <Preview project={projectVisto} revision={revision} playhead={playhead} seek={seek}
@@ -673,7 +963,7 @@ Its memory and reference images reach the assistant in every video`}
               onArea={(a) => { aggiungiRif({ kind: 'area', t: playheadRef.current, ...a }); setPickArea(false) }}
               onCancelArea={() => setPickArea(false)}
               prova={provaFx ? { ...provaFx, clip: selected } : null}
-              diretta={diretta} />
+              diretta={diretta} velocita={velocita} ciclo={ciclo} />
           )}
 
           <div className="transport">
@@ -683,6 +973,12 @@ Its memory and reference images reach the assistant in every video`}
               onClick={() => setPlaying((p) => !p)} disabled={!project?.duration}>
               <Icon name={playing ? 'pausa' : 'play'} size={17} />
             </button>
+            <button className={`icon ${inCiclo ? 'on' : ''}`} aria-pressed={inCiclo} disabled={!project?.duration || !diretta}
+              title={diretta ? 'Loop the in/out range, or the whole video' : 'Looping works in live mode'}
+              onClick={() => setInCiclo((c) => !c)}><Icon name="ciclo" /></button>
+            <button className="icon" disabled={!project} title="Full-screen monitor (F)"
+              onClick={() => esegui('schermo')}><Icon name="espandi" /></button>
+            {playing && velocita > 1 && <span className="hint">{velocita}x</span>}
             <span className="time">
               <b>{fmt(playhead)}</b> / {fmt(project?.duration || 0)}
             </span>
@@ -693,27 +989,41 @@ Its memory and reference images reach the assistant in every video`}
                 ? 'Live: the browser composites it, no waiting. Some effects are not shown.'
                 : 'Exact: rendered by ffmpeg, identical to the final file, but it needs preparing.'}
               onClick={() => setDiretta((d) => {
-                localStorage.setItem('vedit.diretta', d ? 'no' : 'si')
+                try { localStorage.setItem('vedit.diretta', d ? 'no' : 'si') } catch { /* session only */ }
                 return !d
               })}>
               {diretta ? 'live' : 'exact'}
             </button>
 
             <span className="sep" />
-            <button className="icon" disabled={!selectedClip} title="Split at the playhead (S)"
-              onClick={() => run('split_clip', { clip_id: selected, at: playhead })
-                .catch((e) => setError(e.message))}><Icon name="taglia" /></button>
-            <button className="icon danger" disabled={!selectedClip} title="Delete the clip (Del)"
-              onClick={() => run('remove_clip', { clip_id: selected })
-                .then(() => setSelected(null)).catch((e) => setError(e.message))}>
-              <Icon name="cestino" /></button>
+            <button className="icon" disabled={!divisibili}
+              title={divisibili ? 'Split at the playhead (S)' : 'Move the playhead inside a clip to split it (S)'}
+              onClick={() => esegui('dividi')}><Icon name="taglia" /></button>
+            <button className="icon danger" disabled={!selezione.length}
+              title={selezione.length > 1 ? `Delete ${selezione.length} clips (Del)` : 'Delete the clip (Del)'}
+              onClick={() => esegui('elimina')}><Icon name="cestino" /></button>
+            <button className="icon" disabled={!project} title="Marker at the playhead (M)"
+              onClick={() => esegui('marker')}><Icon name="memoria" /></button>
+            <button className={`icon ${aggancio ? 'on' : ''}`} disabled={!project} aria-pressed={aggancio}
+              title={`Snapping ${aggancio ? 'on' : 'off'} (N)`}
+              onClick={() => esegui('aggancio')}><Icon name="calamita" /></button>
+            {tratto && (
+              <button className="ghost tratto-info" title="In/out range: playback loop, export and Shift+Del use it. Click to clear (Alt+X)"
+                onClick={() => setTratto(null)}>
+                {fmt(tratto.a ?? 0)} – {fmt(tratto.b ?? (project?.duration || 0))}<Icon name="chiudi" size={12} /></button>
+            )}
+            {selezione.length > 1 && <span className="hint">{selezione.length} selected</span>}
 
             <span className="spacer" />
             <span className="ctl">
               <span>zoom</span>
-              <input type="range" min="8" max="400" value={pxPerSec} style={{ width: 120 }}
-                title="Timeline time scale"
-                onChange={(e) => setPxPerSec(+e.target.value)} />
+              {/* scala logaritmica: ogni tratto del cursore ingrandisce uguale */}
+              <input type="range" min={Math.log(ZOOM[0])} max={Math.log(ZOOM[1])} step="0.01"
+                value={Math.log(pxPerSec)} style={{ width: 120 }}
+                title="Timeline time scale (Ctrl + wheel)" aria-label="timeline zoom"
+                onChange={(e) => setPxPerSec(Math.exp(+e.target.value))} />
+              <button className="icon sm" disabled={!project?.duration} title="Fit the whole timeline (Shift+Z)"
+                onClick={() => esegui('adatta')}><Icon name="riquadro" size={14} /></button>
             </span>
             <span className="ctl">
               <span>tracks</span>
@@ -726,12 +1036,14 @@ Its memory and reference images reach the assistant in every video`}
           </div>
 
           <Divider horizontal
-            onDrag={(dy) => setSizes((s) => ({ ...s, timeline: clamp(s.timeline - dy, 120, 1400) }))} />
-          <div style={{ height: sizes.timeline, flex: 'none', display: 'flex', minHeight: 0 }}>
+            onDrag={(dy, max) => setSizes((s) => ({ ...s, timeline: clamp(Math.min(max, s.timeline) - dy, 120, max) }))} />
+          <div style={{ height: sizes.timeline, maxHeight: 'max(120px, 60%)', flex: 'none', display: 'flex', minHeight: 0 }}>
             <Timeline project={project} playhead={playhead} seek={seek} pxPerSec={pxPerSec}
               selected={selected} setSelected={setSelected} run={run} setError={setError}
               onPreset={applyPreset} onTransition={applyTransition} trackH={sizes.trackH}
-              ask={ask} playing={playing} />
+              ask={ask} playing={playing} selezione={selezione} setSelezione={setSelezione}
+              setPxPerSec={setPxPerSec} aggancio={aggancio} tratto={tratto} comandi={comandiTimeline}
+              onMenu={apriMenu} onMarker={setNotaMarker} tagliate={tagliate} />
           </div>
         </div>
 
@@ -751,7 +1063,7 @@ Its memory and reference images reach the assistant in every video`}
                 onClick={() => setRightTab('cover')}><Icon name="immagine" />cover</button>
             </div>
             {rightTab === 'mixer' && (
-              <Mixer project={project} playhead={playhead} revision={revision} run={run} setError={setError} />
+              <Mixer effects={sys?.effects} project={project} playhead={playhead} revision={revision} run={run} setError={setError} />
             )}
             {rightTab === 'cover' && (
               <Copertina project={project} revision={revision} run={run} applyState={applyState} setError={setError}
@@ -759,6 +1071,14 @@ Its memory and reference images reach the assistant in every video`}
             )}
             {rightTab === 'scope' && (
               <Scopes project={project} playhead={playhead} playing={playing} revision={revision} />
+            )}
+            {rightTab === 'props' && selezione.length > 1 && (
+              <div className="hint multi">
+                {selezione.length} clips selected. The controls edit the last one, {selectedClip?.name || 'this clip'}.
+                <button onClick={() => run('paste_attributes', { source: selected, clip_ids: selezione.filter((x) => x !== selected) })
+                  .then((ids) => flash(`applied to ${quante(ids.length)}`)).catch((e) => setError(e.message))}>
+                  copy its look to the others</button>
+              </div>
             )}
             {rightTab === 'props' && (
               <Inspector project={project} effects={sys?.effects || []}
@@ -769,22 +1089,12 @@ Its memory and reference images reach the assistant in every video`}
             )}
             {/* l'assistente resta montato anche dietro le altre schede: un turno
                 in corso, il testo scritto e la coda non si perdono cambiando scheda */}
-            <Chat visibile={rightTab === 'chat'} available={llmSt || sys?.chat} onAvailable={setLlmSt} setError={setError}
-                onProject={applyState} project={project} playhead={playhead} seek={seek}
+            <ChatM visibile={rightTab === 'chat'} available={llmSt || sys?.chat} onAvailable={setLlmSt} setError={setError}
+                onProject={applyState} project={project} testina={playheadRef} seek={vai}
                 selected={selected} refs={refs} setRefs={setRefs} richiesta={richiestaChat}
-                stili={sys?.stili || []} domanda={domanda} nuovoProgetto={nuovi}
-                onStili={(l) => setSys((x) => (x ? { ...x, stili: l } : x))}
-                onRisposta={(risposte) => {
-                  const d = domanda
-                  setDomanda(null)
-                  if (d) api.rispondi(d.id, risposte).catch((e) => setError(e.message))
-                }}
-                pickArea={pickArea}
-                setPickArea={(v) => {
-                  const next = typeof v === 'function' ? v(pickArea) : v
-                  setPickArea(next)
-                  if (next) { setTab('program'); setPlaying(false) }
-                }} />
+                stili={sys?.stili || VUOTO} domanda={domanda} nuovoProgetto={nuovi}
+                onStili={nuoviStili} onRisposta={rispostaDomanda}
+                pickArea={pickArea} setPickArea={scegliArea} />
           </div>
         </div>
       </div>
@@ -863,7 +1173,8 @@ Its memory and reference images reach the assistant in every video`}
           onPick={importPaths} onPickFolder={importFolder} />
       )}
       {dialog === 'render' && (
-        <RenderDialog project={project} path={path} job={job} onStart={startRender}
+        <RenderDialog project={project} path={path} job={job} onStart={startRender} tratto={tratto}
+          onAnnulla={() => api.annullaRender(job.id).then(setJob).catch((e) => setError(e.message))}
           onSottotitoli={(track, out) => api.esportaSottotitoli(track, out)
             .then((r) => flash(`${r.righe} subtitles in ${r.file}`, 4000)).catch((e) => setError(e.message))}
           onTimeline={(out) => api.esportaTimeline(out).then((r) => {
@@ -874,16 +1185,26 @@ Its memory and reference images reach the assistant in every video`}
           onClose={() => setDialog(null)} />
       )}
 
+      {dialog === 'guida' && <GuidaTasti onClose={() => setDialog(null)} />}
+      {menu && <MenuContestuale x={menu.x} y={menu.y} voci={vociMenu()} onClose={() => setMenu(null)} />}
+      {notaMarker && (
+        <NotaMarker marker={notaMarker} onClose={() => setNotaMarker(null)}
+          onSalva={(note) => run('set_marker', { marker_id: notaMarker.id, note }).catch((e) => setError(e.message))}
+          onElimina={() => run('remove_marker', { marker_id: notaMarker.id }).catch((e) => setError(e.message))} />
+      )}
+
       {confirm && (
         <Confirm {...confirm} onClose={() => setConfirm(null)} />
       )}
 
       {dropping && <div className="dropzone">drop the files to import here</div>}
-      {busy && (
-        <div className="toast ok"><Icon name="attesa" className="spin" />{busy}</div>
+      {!error && offline && <div className="toast" role="status">Connection lost. Reconnecting to vedit...</div>}
+      {!error && !offline && (busy || proxyPending) && (
+        <div className="toast ok" role="status">{busy && busy === detto
+          ? <Icon name="spunta" /> : <Icon name="attesa" className="spin" />}{busy || 'building proxies...'}</div>
       )}
       {error && (
-        <div className="toast" onMouseEnter={() => setErroreFermo(true)}
+        <div className="toast" role="alert" onMouseEnter={() => setErroreFermo(true)}
           onMouseLeave={() => setErroreFermo(false)}>
           <span>{error}</span>
           <CopiaErrore testo={error} />
@@ -895,6 +1216,9 @@ Its memory and reference images reach the assistant in every video`}
     </div>
   )
 }
+
+/** Vero se la selezione e' tutta su tracce audio. */
+const suAudio = (project, ids) => !project.tracks.some((t) => t.kind === 'video' && t.clips.some((c) => ids.includes(c.id)))
 
 /**
  * Prima schermata: senza progetto l'editor era un monitor nero con i comandi
@@ -945,14 +1269,23 @@ function Benvenuto({ recenti, onNew, onOpen, onRecent, raccolte, onRaccolta, onN
 function Divider({ onDrag, horizontal }) {
   const down = (e) => {
     e.preventDefault()
+    const maxTimeline = horizontal ? Math.max(120, e.currentTarget.parentElement.clientHeight * 0.6) : 0
     let last = horizontal ? e.clientY : e.clientX
     const move = (ev) => {
       const now = horizontal ? ev.clientY : ev.clientX
-      onDrag(now - last)
+      onDrag(now - last, maxTimeline)
       last = now
     }
+    const stop = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', stop)
+      window.removeEventListener('blur', stop)
+    }
     window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), { once: true })
+    window.addEventListener('pointerup', stop)
+    window.addEventListener('pointercancel', stop)
+    window.addEventListener('blur', stop)
   }
   return <div className={`divider ${horizontal ? 'h' : 'v'}`} onPointerDown={down} />
 }

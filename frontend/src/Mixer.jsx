@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { api } from './api.js'
+import { Effects } from './Inspector.jsx'
 
 // model.SURROUND, con il nome che si legge
 const INSTRADA = [['front', 'front'], ['center', 'centre'], ['surround', 'rear'],
@@ -22,9 +23,10 @@ const testoDb = (db) => (db <= -89 ? '-∞' : `${db > 0 ? '+' : ''}${db.toFixed(
  * Sono i livelli che usciranno nel file, non una stima del browser, e si
  * vedono anche a riproduzione ferma, sotto la testina.
  */
-export default function Mixer({ project, playhead, revision, run, setError }) {
+export default function Mixer({ project, playhead, revision, run, setError, effects = [] }) {
   const [livelli, setLivelli] = useState(null)
   const [misuro, setMisuro] = useState(false)
+  const [aperta, setAperta] = useState(null)   // traccia di cui si vedono gli effetti
   const vuoto = !project || !(project.duration > 0)
 
   useEffect(() => {
@@ -45,6 +47,7 @@ export default function Mixer({ project, playhead, revision, run, setError }) {
   const surround = project.settings?.audio_layout === '5.1'
   const i = livelli ? Math.floor(playhead / livelli.passo) : 0
   const tracce = project.tracks.filter((t) => livelli?.tracce?.[t.id] || t.kind === 'audio')
+  const bus = tracce.find((t) => t.id === aperta)
   const call = (op, args) => run(op, args).catch((e) => setError(e.message))
 
   return (
@@ -64,6 +67,8 @@ export default function Mixer({ project, playhead, revision, run, setError }) {
             onVolume={(v) => call('set_track', { track_id: t.id, volume: v })}
             onMuto={() => call('set_track', { track_id: t.id, muted: !t.muted })}
             onSolo={() => call('set_track', { track_id: t.id, solo: !t.solo })}
+            nfx={(t.effects || []).length} fxAperto={aperta === t.id}
+            onFx={() => setAperta(aperta === t.id ? null : t.id)}
             instrada={surround ? t.surround || 'front' : null}
             onInstrada={(v) => call('set_track', { track_id: t.id, surround: v })} />
         ))}
@@ -71,6 +76,14 @@ export default function Mixer({ project, playhead, revision, run, setError }) {
           volume={project.master?.volume ?? 1}
           onVolume={(v) => call('set_master_volume', { volume: v })} />
       </div>
+      {bus && (
+        <>
+          <div className="section-title">{bus.name || bus.id} effects</div>
+          <Effects key={bus.id} target={bus.id} list={bus.effects || []} clipTime={0} call={call}
+            effects={effects.filter((e) => e.name !== 'vst')} ha={{ video: false, audio: true }} />
+          <div className="hint">They work on the whole track, before its fader: one compressor hears every clip.</div>
+        </>
+      )}
       <div className="hint">
         Peak (line) and RMS (bar) under the playhead, as they will come out in the file: each track
         with its effects and fader, the master with the real mix. Double-click a fader: 0 dB.
@@ -80,7 +93,7 @@ export default function Mixer({ project, playhead, revision, run, setError }) {
   )
 }
 
-function Canale({ nome, env, i, volume, muto, solo, onVolume, onMuto, onSolo, instrada, onInstrada, master }) {
+function Canale({ nome, env, i, volume, muto, solo, onVolume, onMuto, onSolo, instrada, onInstrada, master, nfx, fxAperto, onFx }) {
   const animato = typeof volume === 'object' && volume !== null
   const db = animato ? 0 : aDb(Number(volume))
   const [bozza, setBozza] = useState(null)
@@ -115,6 +128,10 @@ function Canale({ nome, env, i, volume, muto, solo, onVolume, onMuto, onSolo, in
           <button className={muto ? 'on' : ''} title="mute" onClick={onMuto}>M</button>
           <button className={solo ? 'on' : ''} title="solo" onClick={onSolo}>S</button>
         </div>
+      )}
+      {!master && (
+        <button className={`canale-fx ${nfx || fxAperto ? 'on' : ''}`} aria-expanded={!!fxAperto}
+          title="Effects of the whole track: EQ, compressor, de-esser..." onClick={onFx}>FX{nfx ? ` ${nfx}` : ''}</button>
       )}
       {instrada && (
         <select className="canale-instrada" value={instrada} onChange={(e) => onInstrada(e.target.value)}

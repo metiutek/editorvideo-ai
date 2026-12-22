@@ -4,6 +4,18 @@ Le voci più recenti stanno in cima.
 
 ## Non rilasciato
 
+### Colore e audio professionali
+
+- **Correzione colore** (`grade`): ruote lift/gamma/gain/offset, curve RGB e per tinta, selezione di
+  un colore, finestra ellittica o rettangolare anche agganciata a un soggetto (`track_mask`),
+  ingresso per S-Log3, V-Log, LogC3, C-Log3, F-Log2, N-Log e Apple Log. Pannello dedicato nella UI.
+- **Render a 10 bit** quando serve (girato a 10 bit o correzione colore); HEVC, AV1 e ProRes escono
+  davvero a 10 bit. Si forza da *precision* nelle proprieta' del progetto (`bit_depth`).
+- **Livello di regolazione** (`add_adjustment`, Shift+T): un colore solo per tutto cio' che sta sotto.
+- **Effetti sulla traccia audio** (tasto FX nel mixer, `add_effect` con l'id della traccia), e tre
+  effetti nuovi: compressore multibanda, saturazione a nastro, larghezza stereo.
+- Guide `color` e `audio` per l'assistente.
+
 ### Sicurezza
 - **Un'altra porta di localhost e' un altro sito**: il controllo sull'Origin confrontava solo
   il nome, quindi una pagina servita da qualunque porta locale poteva mandare form all'API
@@ -16,6 +28,29 @@ Le voci più recenti stanno in cima.
   della pagina.
 
 ### Aggiunto
+- **Tastiera completa** (`scorciatoie.js`, elenco con `?`): copia, taglia, incolla, incolla
+  inserendo, incolla attributi, duplica, taglio su una o tutte le tracce, spostamenti di un
+  fotogramma e di traccia, salto fra i tagli, attacco e stacco, marker, zoom, schermo intero,
+  J K L fino a 8x. Gli appunti valgono anche fra progetti diversi. Una
+  clip tagliata resta sbiadita al suo posto finche' non si incolla: non sparisce.
+- **Selezione multipla**: Ctrl/Shift+clic, riquadro sul vuoto, Ctrl+A; spostare, eliminare e
+  duplicare lavorano sul gruppo con un undo solo.
+- **Menu col tasto destro** su clip, tracce e marker; marker e tratto attacco/stacco sul
+  righello; riproduzione in ciclo del tratto; aggancio che si spegne.
+- **Export che si ferma**: pulsante di stop, tempo che manca, tratto gia' riempito da attacco e
+  stacco. Il file a meta' viene tolto.
+- **Il girato si annota e si cerca**: `describe_media` salva nel progetto cosa c'e' in ogni file
+  (nota, tag, momenti in secondi) e `find_media` lo ritrova, da MCP e dalla chat: l'agente guarda
+  una volta sola. Nel pannello dei media c'e' la ricerca, anche nelle note.
+- **`guide`**: le regole di montaggio, il metodo dei video a voce, grafica, effetti, web, memoria
+  e raccolte si leggono a capitoli.
+- **L'assistente via API vede quello che monta**: nella chat ci sono anche `preview_frame`,
+  `preview_media`, `music_beats` e `duck_music`, e le regole di montaggio nel prompt.
+- **Riprese HDR** (HLG di iPhone, HDR10): nell'export e nei fotogrammi esatti tornano ai colori
+  normali invece di uscire slavate. Vale per i file importati da adesso.
+- **Controllo dopo l'export**: il file si rilegge, e se e' piu' corto del dovuto o senza
+  immagine lo si dice. Gli avvisi compaiono anche nella finestra di export.
+- **Store e MCP**: `duplicate_clips`, `paste_attributes`, `remove_range`.
 - **Codex come assistente in chat** (`codex.py`): Codex CLI con accesso ChatGPT, nessuna
   chiave API. Lavora sul progetto aperto attraverso il server MCP dell'editor, con shell e
   server MCP esterni spenti; ogni turno e' effimero e riceve conversazione, memoria e
@@ -24,7 +59,36 @@ Le voci più recenti stanno in cima.
   selezione multipla del browser; il pulsante a cartella collega file e cartelle senza
   copiarli.
 
+### Cambiato
+- **Meno lavoro a vuoto**: la timeline disegna solo le clip a vista, i pannelli fermi non si
+  ridisegnano durante la riproduzione, il documento si serializza piu' in fretta a ogni modifica.
+- **Stacchi piu' continui nel monitor**: la clip dopo si carica prima del taglio.
+- **WebM piu' veloce**: VP9 su piu' core, circa 2,3 volte a pari qualita'.
+- **`preview_grid` piu' rapido**: fino a quattro fotogrammi insieme, se la memoria basta.
+- **Avvio senza pagina vuota**: la prova della GPU (una decina di secondi ogni settimana) va in
+  sottofondo.
+- Avvisi del render in inglese; quando e' la poca memoria a rallentare un export, lo dice.
+- React 19.3; chiusa una segnalazione di sicurezza su `parse5` (solo test).
+
 ### Corretto
+- **Le istruzioni del server MCP arrivavano a meta'**: Claude Code le taglia intorno ai 4.096
+  caratteri e le nostre erano quasi 15.000, quindi regole di montaggio, memoria, raccolte e
+  metodo della voce si perdevano. Ora l'essenziale sta sotto il limite, con un test che lo tiene.
+- Un messaggio scritto mentre l'assistente lavora toglieva l'immagine al risultato in corso.
+- **AV1 usciva H.264 senza dirlo** se ffmpeg non aveva l'encoder SVT: ora si usa anche libaom, e
+  se non c'e' nessun encoder AV1 l'export si ferma e lo spiega.
+- Export con larghezza o altezza dispari e `preview_grid` con riquadri dispari fallivano.
+- Fermando un export a pezzi l'audio continuava da solo fino in fondo.
+- Copia e incolla premuti di corsa si scavalcavano: si incollavano gli appunti di prima.
+- Un titolo o una grafica senza traccia indicata finiva sulla ripresa e in timeline la copriva:
+  se il posto e' occupato si apre una traccia sopra.
+- **I bordi fra due clip attaccate non si potevano tirare**: la zona dove si lascia una
+  transizione li copriva sempre; ora c'e' solo mentre se ne trascina una.
+- Dopo aver scritto in chat, toccare una clip non ridava i tasti alla timeline; i cursori
+  rubavano spazio e lettere.
+- Il volume di traccia riempiva la cronologia di undo mentre si trascinava.
+- Una clip rilasciata tornava indietro per un attimo prima di andare al suo posto.
+- Nel monitor il volume generale non si sentiva.
 - README: tolta una riga ripetuta nel passo dell'assistente.
 
 ## v0.6.0 — 2026-11-18 · Raccolte, gestione dei progetti, memoria del progetto

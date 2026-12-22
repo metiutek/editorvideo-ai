@@ -357,6 +357,6 @@ def test_hwaccel_ripiega_ma_tiene_l_encoder(assets, tmp_path, monkeypatch):
     assert res.size > 0
     assert "-hwaccel" not in res.command          # il secondo giro l'ha tolto
     assert res.encoder == "libx264"               # l'encoder resta quello scelto
-    assert any("decodifica accelerata" in w for w in res.warnings)
+    assert any("GPU decoding failed" in w for w in res.warnings)
     assert not any("software" in w for w in res.warnings), \
         "e' caduta solo la decodifica: non c'era motivo di rifare tutto in software"

@@ -40,11 +40,25 @@ def _json_key(name: str) -> str:
     return _ALIASES.get(name, name)
 
 
+# classe -> [(campo, chiave JSON)]. Ogni modifica serializza il progetto intero
+# piu' volte (undo, salvataggio, revisione): interrogare ``fields`` per ogni
+# oggetto era il costo maggiore di un gesto su una timeline lunga.
+_CAMPI: dict[type, list[tuple[str, str]]] = {}
+_SEMPLICI = frozenset({str, int, float, bool, type(None)})
+
+
 def to_dict(obj: Any) -> Any:
-    if is_dataclass(obj):
+    cls = obj.__class__
+    if cls in _SEMPLICI:
+        return obj
+    campi = _CAMPI.get(cls)
+    if campi is None and is_dataclass(obj) and not isinstance(obj, type):
+        campi = _CAMPI[cls] = [(f.name, _json_key(f.name)) for f in fields(obj)]
+    if campi is not None:
         out = {}
-        for f in fields(obj):
-            out[_json_key(f.name)] = to_dict(getattr(obj, f.name))
+        for nome, chiave in campi:
+            v = getattr(obj, nome)
+            out[chiave] = v if v.__class__ in _SEMPLICI else to_dict(v)
         return out
     if isinstance(obj, list):
         return [to_dict(v) for v in obj]
@@ -105,6 +119,9 @@ class Settings:
     background: str = "black"  # colore o "#rrggbb"
     # stereo | 5.1: in 5.1 ogni traccia va dove dice ``Track.surround``
     audio_layout: str = "stereo"
+    # precisione del render: auto = 10 bit quando servono (girato a 10 bit o
+    # correzione colore, e un codec che li conserva), "8" o "10" per forzarla
+    bit_depth: str = "auto"
 
 
 @dataclass
@@ -129,6 +146,14 @@ class Media:
     pix_fmt: str = ""
     name: str = ""
     folder: str = ""  # cartella nel media bin, es. "b-roll/interviste"
+    # curva HDR della sorgente (smpte2084 = HDR10/Dolby, arib-std-b67 = HLG); "" = SDR
+    hdr: str = ""
+    full_range: bool = False  # i valori usano tutto 0..255 e non 16..235
+    # cosa si vede e si sente: lo scrive chi ha guardato il file una volta, cosi'
+    # non va riguardato a ogni sessione (Store.describe_media / find_media)
+    note: str = ""
+    tags: list[str] = field(default_factory=list)
+    moments: list[dict] = field(default_factory=list)  # [{t, end?, what}], secondi della sorgente
 
 
 @dataclass
@@ -211,7 +236,7 @@ class Transition:
 @dataclass
 class Clip:
     id: str = field(default_factory=lambda: new_id("c"))
-    type: str = "media"  # media | text | color | html
+    type: str = "media"  # media | text | color | html | adjust (corregge cio' che ha sotto)
     media: str | None = None  # id del Media, per type=media
     start: float = 0.0  # posizione in timeline (s)
     in_: float = 0.0  # punto di attacco nella sorgente (s)
@@ -276,6 +301,9 @@ class Track:
     # (la musica sotto la voce). {"source": id, "threshold": dB, "ratio",
     # "attack": ms, "release": ms, "makeup"}; None = spento
     sidechain: dict | None = None
+    # effetti audio della traccia intera (il bus): un compressore qui sente tutte
+    # le battute insieme, su ogni clip ricomincerebbe da capo
+    effects: list[Effect] = field(default_factory=list)
 
 
 @dataclass

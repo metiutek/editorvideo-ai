@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from . import keyframes as kf
+from . import colore, keyframes as kf
 
 
 @dataclass
@@ -34,6 +34,7 @@ class Ctx:
     # tempo della clip al primo fotogramma (>0 nei segmenti di anteprima): serve
     # ai filtri che contano i fotogrammi invece di leggere t
     offset: float = 0.0
+    profondo: bool = False  # il grafo lavora a 10 bit
     extra: dict = field(default_factory=dict)  # es. file .trf per la stabilizzazione
     _counter: list = field(default_factory=lambda: [0])
 
@@ -168,10 +169,10 @@ def _f_colorbalance(p: dict, c: Ctx) -> list[str]:
         lift = num(p, f"{ch}s", 0.0) * 0.3
         gamma = 1.0 + num(p, f"{ch}m", 0.0) * 0.6
         gain = 1.0 + num(p, f"{ch}h", 0.0) * 0.5
-        x = "(val/255)"
-        espr = (f"255*pow(clip({x}*{fnum(gain)}+{fnum(lift)}*(1-{x}),0,1),"
+        x = "(val/maxval)"      # maxval, non 255: a 10 bit i valori arrivano a 1023
+        espr = (f"maxval*pow(clip({x}*{fnum(gain)}+{fnum(lift)}*(1-{x}),0,1),"
                 f"{fnum(1.0 / max(gamma, 0.05))})")
-        args.append(f"{ch}='clip({espr},0,255)'")
+        args.append(f"{ch}='clip({espr},0,maxval)'")
     return ["lutrgb=" + ":".join(args)]
 
 
@@ -194,6 +195,34 @@ def _f_lut(p: dict, c: Ctx) -> list[str]:
     return [f"lut3d=file='{esc_path(path)}':interp={val(p, 'interp', 'tetrahedral')}"]
 
 
+def _f_grade(p: dict, c: Ctx) -> list[str]:
+    """La correzione di ``colore.py`` come LUT, dentro o fuori una finestra sfumata.
+
+    La finestra segue il soggetto coi keyframe di x e y (track_mask kind="grade"). Si
+    fonde con ``maskedmerge`` in RGB, che regge i 10 bit e lascia stare la trasparenza.
+    """
+    if colore.neutro(p):
+        return []
+    lut = f"lut3d=file='{esc_path(colore.cubo(p, bool(c.extra.get('pieno'))))}':interp=tetrahedral"
+    rgb = "gbrap10le" if c.profondo else "gbrap"
+    forma = str(val(p, "window", "none"))
+    if forma == "none":
+        return [f"format={rgb}", lut]
+    w, h, x, y = _box(p, c)
+    png = colore.finestra(forma, w, h, max(0.0, min(1.0, num(p, "feather", 0.4))))
+    a, b, m, g, q, f, k = (c.uid(n) for n in ("gra", "grb", "grm", "grg", "grq", "grf", "grk"))
+    fuori = "negate," if flag(p, "window_invert") else ""
+    return [
+        f"format={rgb},split=3[{a}][{b}][{m}];"
+        f"[{b}]{lut},format={rgb}[{g}];"
+        f"movie='{esc_path(png)}'[{f}];"
+        # un fondo nero largo quanto l'immagine, con lo stesso tempo, e sopra la forma
+        f"[{m}]format=gray,lut=y=0[{q}];"
+        f"[{q}][{f}]overlay=x='{x}':y='{y}':format=yuv444,format=gray,{fuori}format={rgb}[{k}];"
+        f"[{a}][{g}][{k}]maskedmerge"
+    ]
+
+
 def _f_colormatch(p: dict, c: Ctx) -> list[str]:
     """Guadagno e offset per canale: la correzione lineare del color transfer.
 
@@ -204,9 +233,9 @@ def _f_colormatch(p: dict, c: Ctx) -> list[str]:
     args = []
     for ch in "rgb":
         gain = fnum(num(p, f"{ch}_gain", 1.0))
-        off = num(p, f"{ch}_off", 0.0) * 255.0
+        off = num(p, f"{ch}_off", 0.0)
         segno = "+" if off >= 0 else "-"
-        args.append(f"{ch}='clip(val*{gain}{segno}{fnum(abs(off))},0,255)'")
+        args.append(f"{ch}='clip(val*{gain}{segno}{fnum(abs(off))}*maxval,0,maxval)'")
     return ["lutrgb=" + ":".join(args)]
 
 
@@ -923,7 +952,7 @@ def _f_sky_key(p: dict, c: Ctx) -> list[str]:
     sfuma = max(1.0, num(p, "feather", 0.08) * c.height)
     a = f"max(alpha(X,Y),255*clip((Y-H*{fnum(oriz)})/{fnum(sfuma)}+1,0,1))"
     return [
-        "format=yuva420p",
+        "format=yuva420p",      # l'espressione dell'alpha qui sotto ragiona a 255
         f"colorkey=color={color}:similarity={fnum(num(p, 'similarity', 0.3))}"
         f":blend={fnum(num(p, 'blend', 0.15))}",
         f"geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='{a}'",
@@ -979,6 +1008,38 @@ def _a_compressor(p: dict, c: Ctx) -> list[str]:
         f":attack={fnum(num(p, 'attack', 20))}:release={fnum(num(p, 'release', 250))}"
         f":makeup={fnum(num(p, 'makeup', 1))}"
     ]
+
+
+def _a_multiband(p: dict, c: Ctx) -> list[str]:
+    """Tre compressori, uno per banda: i bassi che pompano non tirano giu' la voce."""
+    f1 = num(p, "low_freq", 200)
+    f2 = max(f1 * 1.5, num(p, "high_freq", 3000))
+    bande = ("low", "mid", "high")
+    ent, usc = [c.uid("mbi") for _ in bande], [c.uid("mbo") for _ in bande]
+    rami = ";".join(
+        f"[{i}]acompressor=threshold={fnum(num(p, f'{b}_threshold', -24))}dB"
+        f":ratio={fnum(num(p, 'ratio', 3))}:attack={fnum(num(p, 'attack', 15))}"
+        f":release={fnum(num(p, 'release', 180))},volume={fnum(num(p, f'{b}_gain', 0))}dB[{o}]"
+        for b, i, o in zip(bande, ent, usc))
+    return [f"acrossover=split={fnum(f1)} {fnum(f2)}:order=4th" + "".join(f"[{i}]" for i in ent)
+            + f";{rami};" + "".join(f"[{o}]" for o in usc) + "amix=inputs=3:normalize=0"]
+
+
+def _a_saturation(p: dict, c: Ctx) -> list[str]:
+    """Armoniche da nastro: spinge nel limite morbido e riabbassa di altrettanto."""
+    d = num(p, "drive", 6)
+    if d <= 0:
+        return []
+    # il doppio dei campioni: le armoniche oltre la meta' tornerebbero indietro stonate
+    return [f"volume={fnum(d)}dB", f"aresample={c.sample_rate * 2}", "asoftclip=type=tanh",
+            f"aresample={c.sample_rate}", f"volume={fnum(-d * 0.6)}dB"]
+
+
+def _a_width(p: dict, c: Ctx) -> list[str]:
+    """Centro e lati: 0 = mono, 1 = com'era, 2 = lati al doppio."""
+    k = max(0.0, min(2.0, num(p, "width", 1.3)))
+    a, b = fnum((1 + k) / 2), fnum((1 - k) / 2)
+    return [f"pan=stereo|c0={a}*c0+{b}*c1|c1={b}*c0+{a}*c1"]
 
 
 def _a_limiter(p: dict, c: Ctx) -> list[str]:
@@ -1138,6 +1199,39 @@ def _a_dynnorm(p: dict, c: Ctx) -> list[str]:
 # --------------------------------------------------------------------------
 
 _DEFS: tuple[EffectDef, ...] = (
+    EffectDef(
+        "grade", "video", "Colour grade",
+        (
+            Param("input", "rec709", kind="enum", choices=colore.INGRESSI,
+                  desc="how the footage was shot: a camera log becomes normal colour first"),
+            Param("exposure", 0.0, min=-5, max=5, desc="stops"),
+            Param("temperature", 0.0, min=-1, max=1, desc="negative cooler, positive warmer"),
+            Param("tint", 0.0, min=-1, max=1, desc="negative green, positive magenta"),
+            Param("contrast", 0.0, min=-1, max=1),
+            Param("pivot", 0.435, min=0.05, max=0.95, desc="tone the contrast turns around"),
+            Param("saturation", 1.0, min=0, max=3),
+            *(Param(n, {}, kind="wheel", desc=d) for n, d in (
+                ("lift", "shadows: {r,g,b,y}, -1..1, y = level; 0.05-0.2 is already a lot"),
+                ("gamma", "midtones: {r,g,b,y}"), ("gain", "highlights: {r,g,b,y}"),
+                ("offset", "the whole picture: {r,g,b,y}"))),
+            Param("curves", {}, kind="curves",
+                  desc="{master|red|green|blue: [[x,y]...] 0..1, hue_hue|hue_sat|hue_lum: "
+                       "[[degrees, shift]...]}"),
+            Param("qualifier", {}, kind="qualifier",
+                  desc="only some colours: {hue, width (degrees), sat_min, sat_max, lum_min, "
+                       "lum_max, soft, invert}; skin is hue 20 width 40"),
+            Param("window", "none", kind="enum", choices=("none", "ellipse", "rectangle"),
+                  desc="only an area: x, y, w, h, feather"),
+            Param("x", 0, anim=True), Param("y", 0, anim=True),
+            Param("w", 600, min=2), Param("h", 600, min=2),
+            Param("feather", 0.4, min=0, max=1),
+            Param("window_invert", False, kind="bool", desc="grade outside the window"),
+            Param("mix", 1.0, min=0, max=1),
+        ),
+        _f_grade,
+        "Full grade in one pass: camera log, wheels, curves, single-colour selection and a soft "
+        "window. Stack several for a node-like chain.",
+    ),
     EffectDef(
         "color", "video", "Colour correction",
         (
@@ -1458,6 +1552,26 @@ _DEFS: tuple[EffectDef, ...] = (
          Param("makeup", 1, min=1, max=64)),
         _a_compressor,
     ),
+    EffectDef(
+        "multiband", "audio", "Multiband",
+        (Param("low_freq", 200, min=40, max=1000, desc="Hz between lows and mids"),
+         Param("high_freq", 3000, min=1000, max=16000, desc="Hz between mids and highs"),
+         *(Param(f"{b}_threshold", -24, min=-60, max=0, desc="dB") for b in ("low", "mid", "high")),
+         *(Param(f"{b}_gain", 0, min=-18, max=18, desc="dB") for b in ("low", "mid", "high")),
+         Param("ratio", 3, min=1, max=20), Param("attack", 15, min=0.1, max=500),
+         Param("release", 180, min=5, max=3000)),
+        _a_multiband, "Compresses lows, mids and highs separately: mastering, boomy voices.",
+    ),
+    EffectDef(
+        "saturation", "audio", "Tape saturation",
+        (Param("drive", 6, min=0, max=24, desc="dB pushed into the soft clip"),),
+        _a_saturation, "Warm harmonics: presence and density without more peak level.",
+    ),
+    EffectDef(
+        "width", "audio", "Stereo width",
+        (Param("width", 1.3, min=0, max=2, desc="0 mono, 1 unchanged, 2 very wide"),),
+        _a_width, "Narrows or widens the stereo image.",
+    ),
     EffectDef("limiter", "audio", "Limiter", (Param("limit", 0.95, min=0.1, max=1),), _a_limiter),
     EffectDef(
         "adenoise", "audio", "Noise reduction",
@@ -1584,6 +1698,12 @@ def validate_effect(type_: str, params: dict) -> dict:
             v = fv
         elif p.kind == "bands":
             v = bande_valide(v)
+        elif p.kind == "wheel":
+            v = colore.valida_ruota(p.name, v)
+        elif p.kind == "curves":
+            v = colore.valida_curve(v)
+        elif p.kind == "qualifier":
+            v = colore.valida_qualificatore(v)
         elif p.kind == "dict":
             if not isinstance(v, dict) or not all(
                     isinstance(x, (int, float, str, bool)) for x in v.values()):

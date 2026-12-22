@@ -90,6 +90,6 @@ def test_mezzanine_a_pezzi(tmp_path, assets):
     out = tmp_path / "lungo.mov"
     r = render.render(s.project, render.RenderOptions(output=str(out), codec="prores",
                                                       quality="draft"))
-    assert any("pezzi" in w for w in r.warnings)
+    assert any("parts" in w for w in r.warnings)
     st = _streams(out)
     assert {x["codec_name"] for x in st} == {"prores", "pcm_s24le"}

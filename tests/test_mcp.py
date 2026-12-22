@@ -2,12 +2,14 @@
 funzioni python: e' cosi' che lo usera' l'agente.
 """
 
+import re
 import json
 from pathlib import Path
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
+from vedit import guida
 from vedit import mcp_server as srv
 
 
@@ -75,7 +77,7 @@ async def test_flusso_completo(assets, tmp_path):
 
     info = await call("project_info")
     assert info["duration"] > 0
-    assert len(info["tracks"]) == 3
+    assert len(info["tracks"]) == 4      # il titolo sta sopra la ripresa, su una traccia sua
     assert c2["id"] in [c["id"] for c in info["tracks"][0]["clips"]]
 
     res = await call("render_video", output=str(tmp_path / "out.mp4"), preview=True)
@@ -242,6 +244,9 @@ def test_istruzioni_contengono_le_regole_di_montaggio():
     """
     t = srv.ISTRUZIONI.lower()
     assert srv.mcp.instructions == srv.ISTRUZIONI
+    # Claude Code taglia le istruzioni di un server intorno ai 4096 caratteri, senza
+    # dirlo: con quasi 15.000 le regole qui sotto non arrivavano a nessuno
+    assert len(srv.ISTRUZIONI) <= guida.LIMITE
     for regola in ("musica", "stacchi", "due volte", "dieci secondi", "cinematografico"):
         assert regola in t, f"regola di montaggio persa: {regola}"
     # e devono restare agganciate a strumenti veri, non a buoni propositi
@@ -254,8 +259,10 @@ def test_istruzioni_contengono_le_regole_di_montaggio():
 async def test_gli_strumenti_citati_esistono_davvero():
     """Le istruzioni non devono promettere strumenti che non ci sono."""
     nomi = {t.name for t in await srv.mcp.list_tools()}
-    citati = {p.strip(".,:;()") for p in srv.ISTRUZIONI.replace("\n", " ").split()
-              if p.strip(".,:;()") in nomi or "_" in p}
+    testo = srv.ISTRUZIONI + guida.leggi(list(guida.CAPITOLI))
+    citati = set(re.findall(r"[a-z]+(?:_[a-z]+)+", testo)) - {"ease_in_out", "gain_db", "memoria_progetto"}
+    citati = {p for p in citati
+              if p in nomi or "_" in p}
     inventati = {c for c in citati if "_" in c and c.isidentifier() and c not in nomi}
     assert not inventati, f"strumenti citati ma inesistenti: {sorted(inventati)}"
 
@@ -714,3 +721,52 @@ async def test_learn_style_da_mcp(tmp_path, monkeypatch, assets):
     assert dati["stile"]["nome"] == "Dal blu" and "guida" in dati
     with pytest.raises(ToolError):
         await call("learn_style")
+
+
+@pytest.mark.anyio
+async def test_duplica_incolla_attributi_e_togli_tratto(assets, tmp_path):
+    """Gli stessi gesti della tastiera, chiamati dall'agente."""
+    st = srv.Store.create("p", path=str(tmp_path / "p.json"))
+    st.save()
+    await call("project_open", path=str(tmp_path / "p.json"))
+    s = srv._store(None)
+    a = s.add_color("red", start=0, duration=2)
+    b = s.add_color("blue", start=2, duration=2)
+    s.set_transform(a.id, scale=1.5)
+
+    nuove = (await call("duplicate_clips", clips=[a.id], at=4))["nuove"]
+    assert len(nuove) == 1 and s.project.find_clip(nuove[0])[1].start == 4
+    assert (await call("paste_attributes", source=a.id, clips=[b.id]))["aggiornate"] == 1
+    assert s.project.find_clip(b.id)[1].transform.scale == 1.5
+    fuori = await call("remove_range", start=2, end=4)
+    assert fuori["clip_tolte"] == 1 and fuori["durata"] == 4
+    with pytest.raises(ToolError):
+        await call("remove_range", start=3, end=3)
+
+
+@pytest.mark.anyio
+async def test_annotare_e_ritrovare_il_girato(assets, tmp_path):
+    await call("project_create", path=str(tmp_path / "p.json"), name="t")
+    a, b = [m["id"] for m in await call("import_media", paths=[assets["red"], assets["blue"]])]
+    r = await call("describe_media", items=[
+        {"media": a, "note": "parete rossa", "moments": [{"t": 1, "what": "ferma"}, {"t": 2, "what": "fine"}]}])
+    assert r == {"annotati": 1, "senza_note": [b]}
+    trovati = await srv.mcp.call_tool("find_media", {"query": "ferma"})
+    assert a in str(trovati.content) + str(trovati.structured_content)
+    media = (await call("project_info"))["media"]
+    assert media[0]["moments"] == 2 and "note" not in media[1]      # il testo lo da' find_media
+    with pytest.raises(ToolError):
+        await call("describe_media", items=[{"media": b, "note": "x"}, {"media": "boh"}])
+    assert not srv._store(None).project.media_by_id(b).note         # o tutte o nessuna
+
+
+@pytest.mark.anyio
+async def test_guide_a_capitoli():
+    indice = str(await srv.mcp.call_tool("guide", {}))
+    for nome in guida.CAPITOLI:
+        assert nome in indice
+        assert f'{nome}' in srv.ISTRUZIONI, f"capitolo che nessuno sa di poter leggere: {nome}"
+    testo = str(await srv.mcp.call_tool("guide", {"topic": ["editing", "voice"]}))
+    assert "METRONOMO" in testo.upper() and "speech_times" in testo
+    with pytest.raises(ToolError, match="unknown topic"):
+        await srv.mcp.call_tool("guide", {"topic": "cucina"})

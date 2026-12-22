@@ -285,6 +285,7 @@ def build_command(project: Project, opts: RenderOptions, workdir: Path,
         start=opts.start, end=opts.end, workdir=str(workdir),
         hwaccel=info.hwaccel if (opts.prefer_hw and opts.hwaccel_decode and info.is_hw(enc)) else "",
         stab_files=stab, html_files=html, audio_files=suoni,
+        profondo=want_video and profondo(project, opts, enc),
     )
     c = compile_project(project, copts)
 
@@ -308,7 +309,7 @@ def build_command(project: Project, opts: RenderOptions, workdir: Path,
             args += ["-loop", "0"]
         else:
             args += hw.encoder_args(enc, opts.quality, opts.bitrate)
-            args += ["-pix_fmt", hw.pix_fmt(enc, opts.quality), "-fps_mode", "cfr",
+            args += ["-pix_fmt", hw.pix_fmt(enc, opts.quality, copts.profondo), "-fps_mode", "cfr",
                      "-r", str(opts.fps or project.settings.fps)]
     if c.audio_label:
         acodec = _codec_audio(opts, ext, def_a)
@@ -335,28 +336,39 @@ def build_command(project: Project, opts: RenderOptions, workdir: Path,
 _TIME_RE = re.compile(r"out_time_us=(\d+)")
 
 
+class Annullato(Exception):
+    """L'utente ha fermato l'export: la solleva ``on_progress``, non e' un guasto."""
+
+
 def _run_pass(args: list[str], duration: float, on_progress: Progress | None,
               t0: float) -> tuple[int, list[str]]:
     """Esegue ffmpeg riportando l'avanzamento. Ritorna (codice, righe di log)."""
     proc = ffmpeg.popen(args)
     log_lines: list[str] = []
     assert proc.stdout is not None
-    for line in proc.stdout:
-        line = line.rstrip()
-        if not line:
-            continue
-        m = _TIME_RE.match(line)
-        if m and on_progress:
-            done = int(m.group(1)) / 1e6
-            on_progress({
-                "seconds": round(done, 3),
-                "duration": round(duration, 3),
-                "percent": round(min(100.0, done / duration * 100), 2) if duration else 0.0,
-                "elapsed": round(time.time() - t0, 2),
-            })
-        elif not line.startswith(("frame=", "fps=", "bitrate=", "total_size=", "out_time",
-                                  "dup_frames=", "drop_frames=", "speed=", "progress=", "stream_")):
-            log_lines.append(line)
+    try:
+        for line in proc.stdout:
+            line = line.rstrip()
+            if not line:
+                continue
+            m = _TIME_RE.match(line)
+            if m and on_progress:
+                done = int(m.group(1)) / 1e6
+                on_progress({
+                    "seconds": round(done, 3),
+                    "duration": round(duration, 3),
+                    "percent": round(min(100.0, done / duration * 100), 2) if duration else 0.0,
+                    "elapsed": round(time.time() - t0, 2),
+                })
+            elif not line.startswith(("frame=", "fps=", "bitrate=", "total_size=", "out_time",
+                                      "dup_frames=", "drop_frames=", "speed=", "progress=", "stream_")):
+                log_lines.append(line)
+    except BaseException:
+        # chi segue l'avanzamento ha detto basta: ffmpeg non deve restare a
+        # lavorare da solo su un file che nessuno aspetta piu'
+        proc.kill()
+        proc.wait()
+        raise
     return proc.wait(), log_lines
 
 
@@ -402,7 +414,7 @@ def _passaggio(project: Project, opts: RenderOptions, workdir: Path, on_progress
     # secondi di render in tre minuti, senza dirlo.
     if code != 0 and opts.prefer_hw and "-hwaccel" in args:
         warnings.append(
-            "decodifica accelerata fallita: rifatto senza, encoder GPU mantenuto"
+            "GPU decoding failed: done again without it, GPU encoder kept"
             + _perche(log_lines))
         args, duration, _, enc = build_command(
             project, replace(opts, hwaccel_decode=False), workdir, pre)
@@ -410,7 +422,7 @@ def _passaggio(project: Project, opts: RenderOptions, workdir: Path, on_progress
 
     if code != 0 and opts.prefer_hw and hw.detect().is_hw(enc):
         warnings.append(
-            "accelerazione hardware fallita: rifatto in software (piu' lento)"
+            "GPU acceleration failed: done again in software (slower)"
             + _perche(log_lines))
         args, duration, _, enc = build_command(
             project, replace(opts, prefer_hw=False, hwaccel_decode=False), workdir, pre)
@@ -499,12 +511,42 @@ def _barra_con_grafica(on_progress: Progress | None, t0: float
     return html, resto
 
 
+def _misure_pari(project: Project, opts: RenderOptions) -> RenderOptions:
+    """Larghezza e altezza pari: il 4:2:0 non ne scrive altre e ffmpeg falliva."""
+    w, h = opts.width, opts.height
+    if w is None and h is None:
+        w, h = project.settings.width, project.settings.height
+        if w % 2 == 0 and h % 2 == 0:
+            return opts
+    return replace(opts, width=w + w % 2 if w else w, height=h + h % 2 if h else h)
+
+
+def controlla_uscita(path: str, durata: float, opts: RenderOptions) -> list[str]:
+    """Rilegge il file appena scritto: e' lungo quanto deve, ha video e audio?
+
+    Costa un ffprobe. ffmpeg puo' finire senza errori e lasciare un file piu'
+    corto o senza un flusso: meglio dirlo qui che scoprirlo dopo averlo pubblicato.
+    """
+    def_v, _ = CONTAINER_DEFAULTS.get(Path(path).suffix.lower(), ("h264", "aac"))
+    try:
+        m = probe.probe(path)
+    except Exception as exc:
+        return [f"export check: the file cannot be read back ({str(exc)[:160]})"]
+    out = []
+    if opts.video and def_v is not None and not m.has_video:
+        out.append("export check: the file has no picture")
+    if m.duration and abs(m.duration - durata) > max(0.15, durata * 0.002):
+        out.append(f"export check: the file lasts {m.duration:.2f}s instead of {durata:.2f}s")
+    return out
+
+
 def render(project: Project, opts: RenderOptions, on_progress: Progress | None = None) -> RenderResult:
     if not opts.output:
         raise ValueError("output path missing")
     controlla_codec(opts.codec, opts.output)
     out_path = Path(opts.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    opts = _misure_pari(project, opts)
     righe = _righe_sottotitoli(project, opts)
     if opts.subtitle_track and not opts.burn_subtitles:
         # la traccia diventa sottotitoli del file: nell'immagine non si imprime
@@ -529,11 +571,12 @@ def render(project: Project, opts: RenderOptions, on_progress: Progress | None =
 
         if righe:
             _metti_sottotitoli(out_path, righe, opts.subtitle_lang, workdir)
-            warnings = [*warnings, f"{len(righe)} sottotitoli nel file come traccia "
+            warnings = [*warnings, f"{len(righe)} subtitles in the file as a track "
                         f"({opts.subtitle_lang})"]
         size = out_path.stat().st_size if out_path.exists() else 0
         if size == 0:
             raise RuntimeError(f"render finished but the file is empty: {out_path}")
+        warnings = [*warnings, *controlla_uscita(str(out_path), duration, opts)]
         return RenderResult(
             output=str(out_path.resolve()), duration=duration, seconds=round(time.time() - t0, 2),
             encoder=enc, size=size, warnings=warnings, command=args,
@@ -585,6 +628,31 @@ def _pezzi_paralleli(opts: RenderOptions) -> int:
 MEMORIA_BASE = 300 * 2**20
 MEMORIA_CLIP = 130 * 2**20
 MEMORIA_RISERVA = 1024 * 2**20
+
+
+def profondo(project: Project, opts: RenderOptions, enc: str) -> bool:
+    """Il render lavora a 10 bit? Costa memoria e tempo, quindi solo se si vede.
+
+    In automatico: girato a 10 bit verso un codec che li conserva, oppure una
+    correzione colore (i passaggi forti a 8 bit lasciano le bande nei cieli, e si
+    vedono anche se il file finale e' H.264).
+    """
+    scelta = str(project.settings.bit_depth or "auto")
+    if scelta != "auto":
+        return scelta == "10" and enc not in ("gif", "libvpx-vp9")
+    if opts.quality == "draft" or opts.use_proxy or enc in ("gif", "libvpx-vp9"):
+        return False
+    usate = [c for t in project.live_tracks("video") for c in t.clips if c.enabled]
+    if any(e.type == "grade" and e.enabled for c in usate for e in c.effects) \
+            or any(e.type == "grade" and e.enabled for e in project.master.effects):
+        return True
+    if enc not in hw.DIECI_BIT and enc not in hw.MEZZANINE.values():
+        return False
+    media = {c.media for c in usate if c.media}
+    return any(_DIECI.search(m.pix_fmt or "") for m in project.media if m.id in media)
+
+
+_DIECI = re.compile(r"(1[0246](le|be)?|p01[0-6](le|be)?|p21[0-6](le|be)?)$")
 
 
 def stima_memoria(project: Project, a: float, b: float, w: int, h: int) -> int:
@@ -840,11 +908,15 @@ def render_a_pezzi(project: Project, opts: RenderOptions, confini: list[float], 
     libera = memoria_libera()
     budget = float("inf") if libera is None else libera - MEMORIA_RISERVA
     massimo = _pezzi_paralleli(opts)
+    try:      # a 10 bit ogni fotogramma in coda pesa piu' del doppio
+        dieci = profondo(project, opts, hw.detect().encoder_for(codec, opts.prefer_hw))
+    except (ValueError, KeyError):
+        dieci = False
     cond = threading.Condition()
-    stato = {"uso": 0, "attivi": 0, "picco": 0}
+    stato = {"uso": 0, "attivi": 0, "picco": 0, "memoria": False}
 
     def con_budget(pezzo, o: RenderOptions):
-        serve = stima_memoria(project, pezzo[1], pezzo[2], w, h)
+        serve = stima_memoria(project, pezzo[1], pezzo[2], w, h) * (2 if dieci else 1)
         with cond:
             while stato["attivi"]:
                 # la memoria la usano anche gli altri programmi: si riguarda
@@ -853,6 +925,8 @@ def render_a_pezzi(project: Project, opts: RenderOptions, confini: list[float], 
                 if (stato["attivi"] < massimo and stato["uso"] + serve <= budget
                         and (adesso is None or adesso - MEMORIA_RISERVA >= serve)):
                     break
+                if stato["attivi"] < massimo:
+                    stato["memoria"] = True      # a fermarlo e' la RAM, non il numero
                 cond.wait(timeout=1.0)
             stato["uso"] += serve
             stato["attivi"] += 1
@@ -878,6 +952,12 @@ def render_a_pezzi(project: Project, opts: RenderOptions, confini: list[float], 
     # l'audio non aspetta il video: e' un passaggio leggero, gira accanto ai pezzi
     audio = None
     lavoro_audio = None
+    fermo = threading.Event()
+
+    def segui_audio(_: dict) -> None:
+        if fermo.is_set():      # export fermato: l'audio non continua da solo
+            raise Annullato("export cancelled")
+
     sfondo = ThreadPoolExecutor(max_workers=1)
     if want_audio and compile_project(project, CompileOptions(
             video=False, audio=True, start=confini[0], end=confini[-1],
@@ -886,10 +966,11 @@ def render_a_pezzi(project: Project, opts: RenderOptions, confini: list[float], 
         audio = workdir / f"audio{'.mov' if codec in hw.MEZZANINE else ext}"
         lavoro_audio = sfondo.submit(
             _passaggio, project, replace(opts, output=str(audio), video=False, jobs=1),
-            workdir, None, t0, pre)
+            workdir, segui_audio, t0, pre)
     try:
         esiti = tutti(pezzi, opts)
     except BaseException:
+        fermo.set()
         sfondo.shutdown(wait=True, cancel_futures=True)
         raise
     avvisi: list[str] = []
@@ -902,7 +983,7 @@ def render_a_pezzi(project: Project, opts: RenderOptions, confini: list[float], 
     if len(set(encoder)) > 1:
         sw = next(e for e in encoder if not hw.detect().is_hw(e))
         rifare = [p for p, e in zip(pezzi, encoder) if e != sw]
-        avvisi.append(f"encoder GPU caduto su una parte dei pezzi: {len(rifare)} rifatti con {sw}")
+        avvisi.append(f"the GPU encoder failed on some parts: {len(rifare)} done again with {sw}")
         tutti(rifare, replace(opts, prefer_hw=False, hwaccel_decode=False))
         encoder = [sw]
 
@@ -934,8 +1015,11 @@ def render_a_pezzi(project: Project, opts: RenderOptions, confini: list[float], 
     proc = ffmpeg.run(args, check=False, timeout=3600)
     if proc.returncode != 0:
         raise ffmpeg.FFmpegError(args, proc.returncode, (proc.stderr or "")[-2000:])
-    avvisi.append(f"render a {len(pezzi)} pezzi, fino a {stato['picco']} alla volta"
-                  + (f", {riusati[0]} ripresi dalla cache" if riusati[0] else ""))
+    avvisi.append(f"rendered in {len(pezzi)} parts, up to {stato['picco']} at a time"
+                  + (f", {riusati[0]} taken from the cache" if riusati[0] else ""))
+    if stato["memoria"] and stato["picco"] < massimo:
+        avvisi.append("little free memory: fewer parts at a time, so a slower export. "
+                      "Closing other programs speeds it up")
     try:
         _pota_cache_pezzi()
     except OSError:
@@ -952,6 +1036,7 @@ def render_frame(project: Project, t: float, output: str, width: int | None = No
     try:
         fps = project.settings.fps
         w = width or project.settings.width
+        w += w % 2          # il jpeg in 4:2:0 non ha larghezze dispari
         h = int(round(w * project.settings.height / project.settings.width))
         h += h % 2
         # l'istante va all'inizio del suo fotogramma, che e' quello che il render

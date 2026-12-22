@@ -289,3 +289,41 @@ export function vociComando(input, skill = []) {
     && (v.name.toLowerCase().includes(q) || (q.length > 2 && (v.description || '').toLowerCase().includes(q))))
   return [...inizio, ...dentro].slice(0, 40)
 }
+
+// ---- colore (stesse formule di colore.py) -----------------------------------
+
+/** Curva monotona per i punti dati (Fritsch-Carlson), come ``colore.interpola``. */
+export function curvaMorbida(punti, x) {
+  const p = [...punti].sort((a, b) => a[0] - b[0])
+  const n = p.length
+  if (n === 1) return p[0][1]
+  const h = [], d = []
+  for (let i = 0; i < n - 1; i++) { h.push(p[i + 1][0] - p[i][0]); d.push((p[i + 1][1] - p[i][1]) / h[i]) }
+  const m = [d[0]]
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) m.push(0)
+    else { const a = 2 * h[i] + h[i - 1], b = h[i] + 2 * h[i - 1]; m.push((a + b) / (a / d[i - 1] + b / d[i])) }
+  }
+  m.push(d[n - 2])
+  let k = 0
+  while (k < n - 2 && x >= p[k + 1][0]) k++
+  const t = Math.max(0, Math.min(1, (x - p[k][0]) / h[k]))
+  return (1 + 2 * t) * (1 - t) ** 2 * p[k][1] + t * (1 - t) ** 2 * h[k] * m[k]
+    + t * t * (3 - 2 * t) * p[k + 1][1] + t * t * (t - 1) * h[k] * m[k + 1]
+}
+
+const RAGGIO = 0.3   // spostamento massimo di un canale, al bordo della ruota
+
+/** Punto sulla ruota (-1..1, y verso il basso; rosso in alto, verde a 120 gradi) -> r, g, b. */
+export function daRuota(x, y) {
+  const m = Math.min(1, Math.hypot(x, y)) * RAGGIO
+  const f = Math.atan2(x, -y)
+  const c = (g) => Math.round(m * Math.cos(f - (g * Math.PI) / 180) * 1000) / 1000
+  return { r: c(0), g: c(120), b: c(240) }
+}
+
+export function aRuota({ r = 0, g = 0, b = 0 } = {}) {
+  const x = (g - b) / Math.sqrt(3) / RAGGIO, y = -(2 * r - g - b) / 3 / RAGGIO
+  const m = Math.max(1, Math.hypot(x, y))
+  return { x: x / m, y: y / m }
+}

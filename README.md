@@ -344,9 +344,10 @@ and returns the address. It is not a second instance — the UI works on the *sa
 object as the agent, and every change shows up in the browser live. One writer, no file
 contention. `close_ui` shuts it down.
 
-**The editing rules ship with the server.** `mcp_server.ISTRUZIONI` states them, so they reach
-any client, and they are there because they are the actual defects of videos that come out of
-here — decisions not made, not tool limits:
+**The editing rules ship with the server.** `mcp_server.ISTRUZIONI` states them in short, so they
+reach any client; `guide("editing")` has them in full, next to chapters on voice-led videos,
+graphics, effects and more. They are there because they are the actual defects of videos that
+come out of here — decisions not made, not tool limits:
 
 1. **the music must move** — a fixed volume for the whole duration is the first thing that
    makes a video feel flat; automate the gain with keyframes and pick the section with
@@ -488,19 +489,39 @@ The final render **always uses the originals**, never the proxies.
 
 ## Keyboard shortcuts
 
+Press `?` in the editor for the full, searchable list. On a Mac `Ctrl` is `Cmd`.
+
 | Key | Action |
 |---|---|
 | `space` | play / pause |
+| `J` `K` `L` | back one second / stop / play (again: 2x, 4x, 8x); holding `K`, `J` and `L` step one frame |
 | `←` `→` | one frame (with `shift`: one second) |
+| `↑` `↓` | previous / next cut |
 | `Home` / `End` | start / end |
-| `S` | split at the playhead |
-| `Del` | delete the clip (with `shift`: close the gap) |
-| `Ctrl+Z` / `Ctrl+Y` | undo / redo |
-| `+` `-` | timeline zoom |
-| `J` `K` `L` | back one second / stop / play; holding `K`, `J` and `L` step one frame |
+| `F` | full-screen monitor |
+| `Ctrl+C` `Ctrl+X` `Ctrl+V` | copy / cut / paste at the playhead, also into another project (a cut clip stays dimmed in place until you paste it) |
+| `Ctrl+Shift+V` | paste and push the rest forward |
+| `Ctrl+Alt+V` | paste attributes (effects, position, audio, fades) |
+| `Ctrl+D` | duplicate |
+| `Ctrl+A` / `Esc` | select everything / nothing |
+| `S` (or `Ctrl+K`) | split at the playhead; with `shift`, every track |
+| `Del` | delete the selection (with `shift`: close the gap) |
 | `Q` / `W` | ripple the selected clip to the playhead: trim head / tail and close the gap |
+| `Alt+←` `Alt+→` | nudge the selection one frame (with `shift`: ten) |
+| `Alt+↑` `Alt+↓` | move the selection to the track above / below |
 | `,` `.` | slip by one frame (with `shift`: ten) |
 | `Ctrl+←` `Ctrl+→` | slide by one frame (with `shift`: ten) |
+| `Ctrl+L` / `Shift+E` | link or unlink picture and sound / turn clips on or off |
+| `T` / `Shift+D` | title at the playhead / dissolve |
+| `I` `O` / `Alt+X` | mark in, out / clear them; `Shift+Del` with nothing selected cuts the range out |
+| `M` / `Shift+M` | marker at the playhead / next marker |
+| `+` `-` / `Shift+Z` | timeline zoom / fit everything |
+| `N` | snapping on / off |
+| `Ctrl+Z` / `Ctrl+Y` | undo / redo |
+| `Ctrl+S` `Ctrl+O` `Ctrl+I` `Ctrl+E` | save / open / import / export |
+
+`Ctrl` or `shift` + click adds a clip to the selection, dragging on empty timeline draws a
+selection box, the right button opens a menu, `Ctrl` + wheel zooms at the pointer.
 
 Dragging in the timeline: an edge with `shift` is a **ripple** (the rest of the track
 follows), with `Ctrl` a **roll** (moves the cut with the neighbouring clip); the clip body with
@@ -558,6 +579,13 @@ renders it and looks at which way the pixels moved.
 and easing; PiP, graphic overlays, text with box/outline/shadow, chroma key, crop, mirror,
 pixelate, vignette, grain, glow, stabilisation, and **blend modes** per clip (screen, add,
 multiply, overlay, soft/hard light, darken, lighten, difference, exclusion, dodge, burn).
+
+**Colour grading** — one `grade` effect: lift/gamma/gain/offset wheels, RGB and hue curves, a
+qualifier for a single colour, an ellipse or rectangle window that can follow a subject, and camera
+logs in (S-Log3, V-Log, LogC3, Canon Log 3, F-Log2, N-Log, Apple Log). An **adjustment layer**
+(Shift+T, `add_adjustment`) grades everything below it. Renders switch to **10 bit** when the
+footage or a grade calls for it; HEVC, AV1 and ProRes keep it in the file. Still 8 bit: moves with an
+animated scale, `color` and `vignette`. No node graph, no HDR output, no planar or 3D camera tracking.
 
 **Special effects** — glitch bursts (repeatable: same seed, same frames hit), chromatic
 aberration, warps (wave, ripple, swirl, bulge), fisheye/pincushion lens, camera shake that
@@ -635,6 +663,7 @@ get.
 
 **Audio** — gain in dB (animatable), pan, fades, a 3-band EQ and a **parametric EQ** (up to ten
 bands — bell, shelves, high/low pass, notch — with a draggable response curve), compressor,
+multiband compressor, tape saturation, stereo width, effects on a whole track (FX in the mixer),
 **sidechain compressor** (the music ducks by itself whenever the voice track plays), limiter,
 noise reduction, gate, **de-esser**, reverb, echo, pitch shift, dynamic normalisation, two-pass
 EBU R128 normalisation of the mix, and **VST3/AU plugins** through pedalboard (pick an installed
@@ -648,6 +677,7 @@ comes out with six channels (AAC at double bitrate, Opus, PCM), an `.mp3` folds 
 
 **Footage and rhythm** — `plan_edit` (segment and score the takes), `inspect_footage`,
 `preview_media` (look at imported footage without putting it on the timeline),
+`describe_media` / `find_media` (write down what each file shows, then search it),
 `music_beats` (BPM, bars, energy profile, cut grid), `check_cuts`, `smooth_cuts`,
 `preview_grid`, `verify_edit`.
 

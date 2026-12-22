@@ -65,15 +65,18 @@ FRONTEND = _frontend_dir()
 
 # operazioni di editing esposte alla UI (nomi dei metodi di Store)
 OPS = {
-    "import_media", "set_media", "remove_media", "rename_folder",
+    "import_media", "set_media", "describe_media", "remove_media", "rename_folder",
     "add_track", "set_track", "set_sidechain", "remove_track", "move_track",
-    "add_clip", "add_text", "add_color", "add_html", "add_block", "add_particles", "set_particles", "set_html", "remove_clip", "unlink_clip", "move_clip",
+    "add_clip", "add_text", "add_color", "add_adjustment", "add_html", "add_block", "add_particles", "set_particles", "set_html", "remove_clip", "unlink_clip", "move_clip",
     "ripple_trim", "roll_edit", "slip_clip", "slide_clip", "import_subtitles",
     "set_master_volume", "move_layer", "trim_clip",
     "split_clip", "set_speed", "set_reverse", "set_transform", "camera_move", "set_audio",
     "set_fades", "set_clip", "set_text", "add_effect", "update_effect",
     "remove_effect", "move_effect", "append_sequence", "crossfade", "set_transition", "close_gaps",
     "set_loudnorm", "set_settings", "set_format", "set_cover", "add_covers", "remove_cover", "add_voiceover", "undo", "redo", "save",
+    "remove_clips", "move_clips", "split_at", "enable_clips", "link_clips", "remove_range",
+    "copy_clips", "paste_clips", "duplicate_clips", "paste_attributes",
+    "add_marker", "set_marker", "remove_marker",
 }
 
 
@@ -431,7 +434,7 @@ class OpenBody(BaseModel):
 
 @app.get("/api/state")
 def state() -> dict:
-    info = hw.detect()
+    info = hw.subito()
     return {
         **S.state_of_project(),
         # cartella proposta dai dialoghi "nuovo progetto" ed "esporta": chi apre
@@ -879,7 +882,8 @@ def op(name: str, body: dict | None = None) -> dict:
     except (EditError, ValueError, KeyError) as exc:
         raise HTTPException(400, str(exc)) from exc
 
-    _avvisa(store)
+    if name != "copy_clips":     # copiare non cambia il progetto
+        _avvisa(store)
     return {"result": _plain(result), **S.state_of_project()}
 
 
@@ -1738,6 +1742,8 @@ def render_start(body: RenderBody) -> dict:
 
     def work() -> None:
         def on_progress(p: dict) -> None:
+            if S.jobs[job_id].get("fermare"):
+                raise render.Annullato("export cancelled")
             S.jobs[job_id].update(percent=p["percent"], seconds=p["seconds"],
                                   duration=p["duration"], elapsed=p["elapsed"],
                                   phase=p.get("phase", "video"), frames=p.get("frames"),
@@ -1756,12 +1762,33 @@ def render_start(body: RenderBody) -> dict:
             S.jobs[job_id].update(state="done", percent=100.0, output=res.output,
                                   mb=round(res.size / 1e6, 2), encoder=res.encoder,
                                   seconds_total=res.seconds, warnings=res.warnings)
+        except render.Annullato:
+            # il file a meta' non serve a nessuno; uno di prima, non ancora
+            # toccato da questo export, resta
+            parziale = Path(body.output)
+            try:
+                if parziale.stat().st_mtime >= S.jobs[job_id]["started"]:
+                    parziale.unlink()
+            except OSError:
+                pass
+            S.jobs[job_id].update(state="cancelled")
         except Exception as exc:
             S.jobs[job_id].update(state="error", error=str(exc))
         S.publish({"type": "render", "job": S.jobs[job_id]})
 
     threading.Thread(target=work, daemon=True, name=f"render-{job_id}").start()
     return S.jobs[job_id]
+
+
+@app.delete("/api/render/{job_id}")
+def render_annulla(job_id: str) -> dict:
+    """Ferma un export: ffmpeg si chiude al prossimo avanzamento (circa mezzo secondo)."""
+    job = S.jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "job does not exist")
+    if job["state"] == "running":
+        job["fermare"] = True
+    return job
 
 
 @app.get("/api/render/{job_id}")
@@ -2635,7 +2662,9 @@ def consegna_posta(out):
     nota = ("\n\n[Messaggio dell'utente scritto mentre lavori: ha la precedenza sul piano "
             "in corso, tienine conto da subito]\n" + "\n---\n".join(arrivati))
     if isinstance(out, str):
-        return out + nota
+        # l'immagine di un risultato (llm.ConImmagine) non si perde aggiungendo testo
+        f = getattr(out, "immagine", None)
+        return llm.ConImmagine(out + nota, f) if f else out + nota
     if isinstance(out, list):
         return [*out, nota]
     return [out, nota] if out is not None else nota
@@ -2743,7 +2772,8 @@ def chat(body: ChatBody) -> StreamingResponse:
         if name == "generate_voice":
             # la sintesi puo' durare: fuori dal lock, la UI resta libera
             args = {**args, "_voci": chat_mod.prepara_voce(store, args)}
-        if name in ("web_search", "web_read", "speech_times", "use_skill", "read_skill_file", "list_skills",
+        if name in ("preview_frame", "preview_media", "music_beats", "find_media",
+                    "web_search", "web_read", "speech_times", "use_skill", "read_skill_file", "list_skills",
                     "learn_style") \
                 or name.startswith("mcp__"):
             # non toccano il progetto: niente lock (un server MCP puo' metterci minuti)

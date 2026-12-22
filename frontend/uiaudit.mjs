@@ -44,7 +44,11 @@ const STATE = {
     audio: [{ id: 'voce_pulita', name: 'Voce pulita', group: 'Voce', desc: 'Comprime.' }],
     transitions: [{ id: 'dissolve', name: 'Dissolvenza', group: 'Classica', desc: '', duration: 1 }],
   },
-  chat: { ok: true, model: 'claude-opus-5' },
+  chat: { ok: true, model: 'test-one', provider: 'codex', nome: 'Codex',
+    modelli: ['', 'test-one', 'test-two'], providers: [
+      { id: 'codex', tipo: 'codex', nome: 'Codex', modello: 'test-one', pronto: true,
+        modelli: ['', 'test-one', 'test-two'], vuole_chiave: false },
+    ] },
   system: { ffmpeg: 'finto', encoders: {}, hw: [] },
   project: FAKE_PROJECT,
 }
@@ -67,7 +71,14 @@ for (const k of ['navigator', 'location']) {
   Object.defineProperty(globalThis, k, { value: dom.window[k], configurable: true })
 }
 globalThis.self = dom.window
-globalThis.WebSocket = class { close() {} }
+let socket
+globalThis.WebSocket = class {
+  constructor() { socket = this }
+  close() {}
+}
+const evento = (data) => socket.onmessage({ data: JSON.stringify(data) })
+const operazioni = []
+let progettoInArrivo
 globalThis.ResizeObserver = class { observe() {} disconnect() {} }
 globalThis.localStorage = { _d: {}, getItem(k) { return this._d[k] ?? null }, setItem(k, v) { this._d[k] = String(v) } }
 dom.window.HTMLMediaElement.prototype.play = () => Promise.resolve()
@@ -83,6 +94,9 @@ for (const fn of ['alert', 'confirm', 'prompt']) {
 
 globalThis.fetch = async (url) => {
   const path = String(url).split('?')[0]
+  if (path.startsWith('/api/op/')) operazioni.push(path)
+  if (path === '/api/proxies') return { ok: false, status: 500, json: async () => ({ detail: 'proxy test error' }) }
+  if (path === '/api/project' && progettoInArrivo) return progettoInArrivo()
   if (path.endsWith('/strip')) return { ok: true, status: 200, json: async () => ({}) }
   if (path.endsWith('/waveform')) return { ok: true, status: 200, json: async () => ({ peaks: [], duration: 30 }) }
   if (path === '/api/browse') {
@@ -162,7 +176,8 @@ if (orphanInputs.length) {
 const clip = root.querySelector('.clip')
 clip?.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, clientX: 40, clientY: 40 }))
 doc.dispatchEvent(new dom.window.PointerEvent('pointerup', { bubbles: true }))
-await new Promise((r) => setTimeout(r, 120))
+// si aspetta la condizione, non un tempo fisso: col computer carico 120 ms non bastano
+for (let i = 0; i < 30 && !root.querySelector('.clip.sel'); i++) await new Promise((r) => setTimeout(r, 100))
 if (!root.querySelector('.clip.sel')) fail('timeline', 'la clip selezionata non si distingue')
 
 // rinomina traccia: deve essere in linea, non una finestra di sistema
@@ -249,6 +264,14 @@ if (minH < needed) {
 const tick = () => new Promise((r) => setTimeout(r, 30))
 const pill = (cls) => root.querySelector(`.chat .${cls}`)
 click(pill('modelpill')); await tick()
+if (!root.querySelector('.menumodello')?.textContent.includes('test-two')) fail('modello', 'manca la scelta rapida')
+click(root.querySelector('.menumodello .stilenuovo')); await tick()
+const picker = root.querySelector('.provform select')
+if (picker?.value !== 'test-one' || picker.options.length !== 3 || root.querySelector('.provform input[type=password]')) {
+  fail('modello', 'scelta Codex o richiesta di una chiave inattesa')
+}
+click(root.querySelector('button[title="Back to the chat"]')); await tick()
+click(pill('modelpill')); await tick()
 click(pill('stilepill')); await tick()
 const menuAperti = root.querySelectorAll('.chattesta > .stilimenu').length
 if (menuAperti !== 1) fail('pannello destro', `${menuAperti} menu della testata aperti insieme invece di uno`)
@@ -267,6 +290,52 @@ click(scheda('assistant')); await tick()
 if (root.querySelector('.chat textarea')?.value !== 'bozza') {
   fail('pannello destro', 'cambiando scheda si perde il testo scritto all\'assistente')
 }
+
+// Scorciatoie e stato dopo modifiche fuori dalla scheda.
+key('k')
+dom.window.dispatchEvent(new dom.window.Event('blur'))
+const nOp = operazioni.length
+key('s')  // testina sul bordo: nessun taglio
+key('Delete', { ctrlKey: true })
+key('Z', { ctrlKey: true, shiftKey: true })
+await tick()
+if (operazioni.slice(nOp).join() !== '/api/op/redo') fail('tastiera', 'Ctrl+Canc o Ctrl+Maiusc+Z')
+const proxy = root.querySelector('button[title^="Make low-resolution"]')
+click(proxy); await tick()
+if (proxy.disabled || root.querySelector('[role=alert]')?.textContent !== 'proxy test error') {
+  fail('proxy', 'un errore non permette di riprovare')
+}
+click(root.querySelector('.toast button[title=Close]')); await tick()
+
+const open = [...root.querySelectorAll('.topbar button')].find((b) => b.textContent.trim() === 'open')
+click(open); await tick()
+const crumb = root.querySelector('.dialog .percorso')
+const setInput = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+setInput.call(crumb, 'folder')
+crumb.dispatchEvent(new dom.window.Event('input', { bubbles: true })); await tick()
+crumb.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick()
+if (!crumb.isConnected || crumb.value !== 'C:/') fail('percorso', 'Esc deve annullare solo il percorso')
+const cancel = root.querySelector('.dialog .foot button')
+cancel.focus()
+const risposta = (seq) => ({ ok: true, json: async () => ({
+  ...STATE, seq, project: { ...FAKE_PROJECT, name: 'revision-' + seq },
+}) })
+let termina
+let richieste = 0
+progettoInArrivo = () => ++richieste === 1 ? new Promise((resolve) => { termina = resolve }) : risposta(3)
+evento({ type: 'hello', seq: 0 })
+evento({ type: 'project', seq: 2 })
+evento({ type: 'project', seq: 3 })
+termina(risposta(2)); await tick()
+const nome = () => root.querySelector('.nome-progetto')?.textContent
+if (nome() !== 'revision-3') fail('sincronizzazione', 'persa la modifica successiva')
+if (doc.activeElement !== cancel) fail('modale', 'la sincronizzazione sposta il fuoco')
+key('Escape'); await tick()
+evento({ type: 'disconnected' }); await tick()
+if (!root.querySelector('.toast')?.textContent.includes('Reconnecting')) fail('rete', 'disconnessione invisibile')
+progettoInArrivo = () => risposta(1)
+evento({ type: 'hello', seq: 1 }); await tick()
+if (nome() !== 'revision-1') fail('sincronizzazione', 'il riavvio del server blocca la timeline')
 
 // ------------------------------------------------------------- referto
 console.log('contrasto testo/sfondo:')

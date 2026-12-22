@@ -40,6 +40,20 @@ def test_titolo_va_sulla_traccia_in_cima(s):
     assert _traccia(s, h.id).id == _video_ids(s)[-1]
 
 
+def test_titolo_sopra_una_ripresa_apre_una_traccia(s):
+    """Sulla stessa traccia copriva la ripresa in timeline: non si poteva piu' toccare."""
+    s.add_color("red", track_id="V2", start=0, duration=5)
+    passi = len(s._undo)
+    t = s.add_text("Ciao", start=1, duration=2)
+    assert _traccia(s, t.id).id == "V3" and _video_ids(s)[-1] == "V3"
+    assert len(s._undo) == passi + 1            # traccia e titolo: un undo solo
+    u = s.add_text("Dopo", start=3, duration=2)
+    assert _traccia(s, u.id).id == "V3"         # li' c'e' posto: nessuna traccia in piu'
+    s.undo()
+    s.undo()
+    assert _video_ids(s) == ["V1", "V2"]
+
+
 def test_titolo_salta_la_traccia_bloccata(s):
     s.set_track(_video_ids(s)[-1], locked=True)
     t = s.add_text("Ciao")

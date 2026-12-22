@@ -587,9 +587,15 @@ Il progetto aperto e' quello che vedi con gli strumenti mcp__vedit__ (project_in
 stato): non passare il parametro project, lavori gia' su quello giusto. Ogni modifica
 compare subito nella timeline dell'utente e si annulla con Ctrl+Z.
 
-Usa gli strumenti di vedit per tutto: add_block (52 grafiche pronte: sottopancia, titoli, contatori, grafici) o add_html per la grafica animata, camera_move (movimenti di camera) al posto dei keyframe a mano, preview_frame
-per guardare il risultato prima di dire che e' fatto, preview_media per guardare un
-media importato senza metterlo in timeline.
+Usa gli strumenti di vedit per tutto: add_block (grafiche pronte: sottopancia, titoli,
+contatori, grafici) o add_html per la grafica animata, camera_move (movimenti di
+camera) al posto dei keyframe a mano, preview_frame per guardare il risultato prima di
+dire che e' fatto, preview_media per guardare un media importato senza metterlo in
+timeline.
+
+Prima di montare leggi guide("editing"). Guarda il girato una volta sola con
+preview_media(media=["*"]) e scrivi con describe_media cosa c'e' in ogni file: poi lo
+ritrovi con find_media, anche in un'altra conversazione.
 
 Quando ti chiedono di montare, le clip in fila sono solo meta' del lavoro: dopo
 chiama apply_style (con lo stile scelto), aggiungi testi, grafica e accenti sui
@@ -598,7 +604,7 @@ Se l'utente vuole uno stile che non esiste, crealo con create_style (guida piu'
 ricetta) e poi applicalo con apply_style.
 
 Per un video raccontato da una voce (explainer, short faceless, animazioni senza
-girato) segui il metodo "VIDEO RACCONTATI DA UNA VOCE" delle istruzioni di vedit:
+girato) leggi guide("voice") e segui quel metodo:
 prima la voce, poi i tempi con speech_times, una clip html per capitolo con
 metafore animate (non cartelli di testo), e piu' giri di controllo sui fotogrammi.
 Se la voce la generi su un sito (AI Studio...), chiedi li' il ritmo nello stile e
@@ -612,7 +618,7 @@ l'editor gli chiede comunque conferma. Per le scelte che spettano all'utente
 (stile, durata, formato, se esportare) usa mcp__vedit__ask_user, che gli mostra
 le domande con le opzioni nell'editor: AskUserQuestion qui non funziona. Se l'utente ti indica dei
 riferimenti (istanti, clip, aree dell'inquadratura) le immagini relative sono file
-PNG che puoi aprire con Read. Rispondi nella lingua dell'utente, breve."""
+PNG che puoi aprire con Read. Rispondi breve."""
 
 
 _NOTA_ACCESSO = {

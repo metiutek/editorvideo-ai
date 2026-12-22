@@ -107,6 +107,7 @@ backend/vedit/
   store.py       operazioni di editing + undo/redo + salvataggio atomico
   keyframes.py   keyframe -> espressioni ffmpeg
   effects.py     registro effetti: parametri, validazione, filtri
+  colore.py      correzione colore: log delle camere, ruote, curve, qualificatore, finestre (LUT 3D)
   presets.py     look, catene audio, transizioni gia' tarate
   graph.py       timeline -> filter_complex
   render.py      esecuzione ffmpeg, progresso, analisi (loudness, stabilizzazione)
@@ -129,6 +130,7 @@ backend/vedit/
   web.py         ricerca web, lettura di pagine, download di media da qualunque sito
   estensioni.py  skill e server MCP dell'utente per l'assistente della chat
   apprendi.py    stile di montaggio imparato da un video di riferimento
+  guida.py       come si monta, a capitoli (strumento guide) e regole brevi dei prompt
   mcp_server.py  strumenti MCP
   api.py         API REST/WebSocket per la UI
   cli.py         riga di comando
@@ -152,6 +154,8 @@ Conseguenze pratiche quando modifichi qualcosa:
   `tests/test_mcp.py`;
 - **cambio alla UI** → `npm run build` (o `python scripts/setup.py --rebuild`), altrimenti il
   server continua a servire il `dist` vecchio;
+- **scorciatoia o comando della UI** → una voce in `frontend/src/scorciatoie.js` (tasto, guida e menu
+  leggono tutti da li') e una in `esegui` di `App.jsx`; `frontend/tasti.mjs` la prova montata;
 - **cambio al grafo** → `pytest -m slow` esegue i render reali: è lì che si scoprono le
   regressioni di composizione.
 
@@ -249,6 +253,10 @@ media importato (o di un file) **senza metterlo in timeline**; `inspect_footage`
 tutto il montaggio insieme ed è il modo più rapido per accorgersi che un punto d'attacco è
 caduto sull'inquadratura sbagliata.
 
+Quello che si e' visto si scrive: `describe_media` (`Store.describe_media`) salva sul media nota,
+tag e momenti (`Media.note/tags/moments`), `find_media` li cerca. `project_info` riporta nota e
+tag e solo il *numero* dei momenti: il testo si legge con `find_media`.
+
 ### Stili: ricetta, non solo testo
 
 La guida di uno stile (`stili.STILI`) e' testo per il modello, e un testo si legge e si
@@ -263,6 +271,26 @@ chat `create_style`): guida a parole piu' una ricetta parziale che `stili.valida
 controlla e che corregge quella del ritmo di base. `list_styles` mostra stili, ricette e look
 ammessi; il menu stili della UI si ricarica a ogni apertura, quindi lo stile creato compare
 senza ricaricare la pagina.
+
+### Colore e mix professionali
+
+L'effetto `grade` e' una **LUT 3D** calcolata da `colore.applica` (log della camera, primaria,
+ruote, curve, qualificatore) e tenuta in cache: tutta la catena costa quanto una LUT sola e non
+accumula arrotondamenti. La finestra e' una maschera PNG a parte, quindi `track_mask(kind="grade")`
+la puo' muovere. Un log nuovo entra in `colore.LOG` solo con formula e primarie pubblicate dal
+produttore, e `tests/test_grade.py` pretende che il grigio al 18% torni a 0,18. La curva della UI
+(`util.curvaMorbida`) e' la stessa di `colore.interpola`.
+
+**10 bit** (`render.profondo`, `CompileOptions.profondo`): in automatico con una correzione colore,
+o con girato a 10 bit verso un codec che li tiene. I formati di lavoro sono `self.fa`/`fo`/`fv`:
+mai scrivere `yuva420p` a mano in `graph.py`. Due trappole di ffmpeg gia' pagate: `overlay` a 10 bit
+sbaglia l'alpha se *anche* lo sfondo e' trasparente, e dopo uno `split` senza `format=` esplicito
+sceglie da solo un formato senza alpha. `zoompan`, `eq` e `vignette` restano a 8 bit.
+
+**Bus di traccia**: `Track.effects`, con gli stessi metodi degli effetti di clip e l'id della traccia
+al posto di quello della clip (`Store._effect_list`); `graph._bus` li applica prima del fader.
+**Livello di regolazione** (`Store.add_adjustment`): clip `adjust`, i suoi effetti lavorano su cio'
+che e' gia' composto sotto. L'anteprima dal vivo non lo rifa': mostra il fotogramma calcolato.
 
 ### Effetti speciali
 
@@ -340,7 +368,11 @@ poi incide, l'ordine opposto incide anche il rumore.
 ### Come montare (non solo come chiamare gli strumenti)
 
 Il server MCP dichiara le regole di montaggio nelle proprie istruzioni
-(`mcp_server.ISTRUZIONI`), così arrivano a qualunque client. Sono lì perché sono i difetti
+(`mcp_server.ISTRUZIONI`), così arrivano a qualunque client. **Devono stare sotto
+`guida.LIMITE` caratteri**: Claude Code taglia il resto senza dirlo. Lì va l'essenziale
+(`guida.REGOLE`, usato anche da `chat.SYSTEM`); il testo esteso è un capitolo di `guida.py`, che
+l'agente legge con `guide(topic)`. Un prompt non deve citare strumenti che quel canale non ha:
+lo controllano `tests/test_mcp.py` e `tests/test_assistente.py`. Sono lì perché sono i difetti
 veri dei video che escono da qui, non limiti degli strumenti — sono scelte che non vengono
 fatte:
 
@@ -405,9 +437,9 @@ ogni messaggio) e passa le skill (`SKILL.md` in `~/.claude/skills`, sincronizzat
 dall'account, dei plugin) come indice piu' `use_skill`. I connettori di claude.ai e il
 computer use passano solo da Claude Code.
 
-**Video raccontati da una voce.** `allinea.METODO` e' il metodo (fonti, copione per la voce,
+**Video raccontati da una voce.** `allinea.METODO` (`guide("voice")`) e' il metodo (fonti, copione per la voce,
 voce prima, tempi misurati, una clip html per capitolo con metafore animate, controlli sui
-fotogrammi): entra nelle istruzioni MCP, nel `SYSTEM` della chat e, come rimando, in
+fotogrammi): e' un capitolo di `guide`, sta nel `SYSTEM` della chat e, come rimando, in
 `SISTEMA_CLAUDE_CODE`. Viene dal confronto fra uno short venuto male dall'assistente (una
 pagina html unica, voce accelerata con `set_speed`, tempi scritti a occhio, cartelli di testo)
 e uno venuto bene. `speech_times` (`allinea.tempi`) porta le parole della trascrizione dai

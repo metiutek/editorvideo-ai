@@ -42,6 +42,10 @@ const paths = {
   cestino: <><path d="M4 7h16" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /><path d="M6 7v13a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7" /><path d="M10 11v6M14 11v6" /></>,
   taglia: <><circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><path d="M8.1 7.4 20 18M8.1 16.6 20 6" /></>,
 
+  calamita: <><path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z" /><path d="M6 8h4M14 8h4" /></>,
+  ciclo: <><path d="M17 3l3 3-3 3" /><path d="M4 11V9a3 3 0 0 1 3-3h13" /><path d="M7 21l-3-3 3-3" /><path d="M20 13v2a3 3 0 0 1-3 3H4" /></>,
+  tastiera: <><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>,
+
   // --- riproduzione
   play: <path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none" />,
   // effetto generico: per quelli che non hanno ancora un glifo loro
@@ -89,6 +93,8 @@ const paths = {
   // --- effetti video. Il nome della chiave e' quello dell'effetto nel
   // backend, cosi' il catalogo non ha bisogno di una tabella di conversione.
   color: <><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none" /></>,
+  grade: <><circle cx="7.5" cy="8" r="4" /><circle cx="16.5" cy="8" r="4" /><circle cx="12" cy="16.5" r="4" /></>,
+  regolazione: <><rect x="3" y="5" width="18" height="5" rx="1.5" /><path d="M4 14h16M4 18h16" strokeDasharray="2 3" /></>,
   colorbalance: <><circle cx="9" cy="10" r="5" /><circle cx="15" cy="10" r="5" /><circle cx="12" cy="15" r="5" /></>,
   temperature: <><path d="M12 4v9" /><circle cx="12" cy="17" r="3.5" /><path d="M17 6h3M17 10h3" /></>,
   curves: <><rect x="4" y="4" width="16" height="16" rx="1.5" /><path d="M4 20c5 0 3-8 8-8s3 8 8 8" /></>,

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
 import { EASINGS, isKf, sampleKf } from './util.js'
+import Grade from './Grade.jsx'
 import { EqGraph, PluginFile, PluginParams } from './AudioPro.jsx'
 
 /**
@@ -217,6 +218,7 @@ export function Anim({ label, value, onChange, min, max, step, animatable, clipT
 
 /** Controlli di un effetto, generati dal catalogo del backend. */
 export function EffectParams({ spec, params, onChange, clipTime }) {
+  if (spec.name === 'grade') return <Grade spec={spec} params={params} onChange={onChange} clipTime={clipTime} />
   return spec.params.map((p) => {
     const value = params?.[p.name] ?? p.default
     const set = (v) => onChange({ [p.name]: v })

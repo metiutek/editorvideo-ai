@@ -158,7 +158,7 @@ def test_grafo_salta_all_inizio_del_fotogramma():
 def test_grafo_senza_rasterizzazione_lo_dice():
     s, c = _progetto_con_html()
     comp = compile_project(s.project, CompileOptions())
-    assert any("html non rasterizzato" in w for w in comp.warnings)
+    assert any("html not drawn" in w for w in comp.warnings)
 
 
 # --------------------------------------------------------------------------

@@ -167,7 +167,7 @@ def test_a_pezzi_uguale_al_grafo_unico(assets, tmp_path):
                                                   prefer_hw=False, **piccolo))
     r = render.render(s.project, render.RenderOptions(output=str(pezzi), quality="max", jobs=3,
                                                       prefer_hw=False, **piccolo))
-    assert any("pezzi" in x for x in r.warnings), r.warnings
+    assert any("parts" in x for x in r.warnings), r.warnings
 
     # memoria scarsa: i pezzi vanno in fila, uno alla volta, e il file e' lo stesso
     # (cache spenta, se no i pezzi tornerebbero dal render di prima)
@@ -182,7 +182,7 @@ def test_a_pezzi_uguale_al_grafo_unico(assets, tmp_path):
     finally:
         rmod.memoria_libera = vera
         os.environ.pop("VEDIT_CACHE_PEZZI_MB", None)
-    assert any("fino a 1 alla volta" in x for x in r2.warnings), r2.warnings
+    assert any("up to 1 at a time" in x for x in r2.warnings), r2.warnings
     assert not any("cache" in x for x in r2.warnings), r2.warnings
 
     a, b = probe.probe(str(uno)), probe.probe(str(pezzi))
@@ -297,16 +297,19 @@ def test_cache_pezzi_riprende_solo_quello_che_non_cambia(assets, tmp_path):
     piccolo = {"width": 320, "height": 180, "prefer_hw": False, "audio": False}
     a = tmp_path / "a.mp4"
     r1 = render.render(s.project, render.RenderOptions(output=str(a), **piccolo))
-    n = int(r1.warnings[-1].split()[2])
-    assert "cache" not in r1.warnings[-1]
+    def detto(r):     # con poca memoria libera in coda c'e' anche quell'avviso
+        return next(x for x in r.warnings if x.startswith("rendered in"))
+
+    n = int(detto(r1).split()[2])
+    assert "cache" not in detto(r1)
 
     b = tmp_path / "b.mp4"
     r2 = render.render(s.project, render.RenderOptions(output=str(b), **piccolo))
-    assert f"{n} ripresi dalla cache" in r2.warnings[-1], r2.warnings
+    assert f"{n} taken from the cache" in detto(r2), r2.warnings
     assert (_fotogrammi(a, 320, 180) == _fotogrammi(b, 320, 180)).all()
 
     # una clip a meta': tutti gli altri pezzi tornano dalla cache
     s.set_transform(s.project.tracks[0].clips[13].id, opacity=0.3)
     r3 = render.render(s.project, render.RenderOptions(output=str(tmp_path / "c.mp4"), **piccolo))
-    riusati = int(r3.warnings[-1].split(", ")[-1].split()[0])
+    riusati = int(detto(r3).split(", ")[-1].split()[0])
     assert n - 2 <= riusati < n, r3.warnings

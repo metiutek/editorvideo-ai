@@ -1,16 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
 import useMediaAssets from './mediaAssets.js'
-import { clamp, fmt } from './util.js'
+import { clamp, fmt, isKf } from './util.js'
 
 // Larghezza della colonna con i nomi delle tracce. Deve restare uguale a
 // --tl-head in styles.css: righello, testina e clip si posizionano da qui.
 const HEAD = 150
 const SNAP_PX = 8        // tolleranza di aggancio
+const MORTI_PX = 3       // sotto questo scarto un clic resta un clic
+export const ZOOM = [0.5, 600]   // pixel per secondo, minimo e massimo
+
+const NESSUNA = []
 
 export default function Timeline({
   project, playhead, seek, pxPerSec, selected, setSelected, run, setError,
   onPreset, onTransition, trackH = 72, ask, playing = false,
+  selezione = [], setSelezione, setPxPerSec, aggancio = true, tratto = null,
+  onMenu, onMarker, comandi, tagliate = NESSUNA,
 }) {
   const scrollRef = useRef(null)
   const scrubbing = useRef(false)   // testina trascinata a mano: niente inseguimento
@@ -18,6 +24,17 @@ export default function Timeline({
   // il rilascio legge qui: leggere lo stato dentro un aggiornatore significa
   // mettere un effetto collaterale dove React puo' rieseguirlo
   const dragRef = useRef(null)
+  // letti dai gesti in corso: fra le dipendenze li farebbero ripartire
+  const playheadRef = useRef(playhead)
+  playheadRef.current = playhead
+  const projectRef = useRef(project)
+  projectRef.current = project
+  const gesto = useRef(0)      // numero del trascinamento: due di fila sulla stessa clip sono due gesti
+  const selRef = useRef(selezione)
+  selRef.current = selezione
+  const [riquadro, setRiquadro] = useState(null)   // selezione col rettangolo
+  // tratto di timeline a schermo, in pixel e a blocchi: fuori non si disegna
+  const [vista, setVista] = useState(null)
 
   // strisce e forme d'onda arrivano dalla cache condivisa con il pannello media:
   // sono gli stessi file, e dietro la forma d'onda c'e' la decodifica dell'audio
@@ -90,43 +107,74 @@ export default function Timeline({
     return Math.max(0, (clientX - rect.left + el.scrollLeft - HEAD) / pxPerSec)
   }, [pxPerSec])
 
+  // Le zone di stacco servono solo mentre si trascina una transizione: sempre
+  // attive coprivano i bordi delle clip vicine, che non si potevano piu' tirare.
+  const [arrivaTransizione, setArrivaTransizione] = useState(false)
+  useEffect(() => {
+    const su = (e) => { if (e.dataTransfer?.types?.includes('text/transition')) setArrivaTransizione(true) }
+    const giu = () => setArrivaTransizione(false)
+    window.addEventListener('dragstart', su)
+    window.addEventListener('dragend', giu)
+    window.addEventListener('drop', giu)
+    return () => {
+      window.removeEventListener('dragstart', su)
+      window.removeEventListener('dragend', giu)
+      window.removeEventListener('drop', giu)
+    }
+  }, [])
+
   // ---- trascinamento di clip e maniglie di taglio -------------------------
   const startDrag = useCallback((e, clip, type) => {
+    if (e.button) return      // il tasto destro apre il menu, non trascina
     e.stopPropagation()
     e.preventDefault()
-    setSelected(clip.id)
-    const laneRects = Array.from(document.querySelectorAll('[data-lane]')).map((el) => ({
-      id: el.dataset.lane, kind: el.dataset.kind, rect: el.getBoundingClientRect(),
-    }))
+    // preventDefault lascia il fuoco dov'era: con il cursore ancora nella chat
+    // Canc e le altre scorciatoie finirebbero nel testo invece che sulla clip
+    document.activeElement?.blur?.()
     // modificatori come negli editor desktop: Maiusc sul bordo = ripple, Ctrl
-    // sul bordo = roll; Ctrl sulla clip = slip, Maiusc sulla clip = slide
+    // sul bordo = roll; Ctrl sulla clip = slip, Maiusc sulla clip = slide.
+    // Senza muovere il mouse, Ctrl e Maiusc aggiungono la clip alla selezione.
     const ctrl = e.ctrlKey || e.metaKey
     const modo = type === 'move'
       ? (ctrl ? 'slip' : e.shiftKey ? 'slide' : 'move')
       : (e.shiftKey ? 'ripple' : ctrl ? 'roll' : 'trim')
+    const sel = selRef.current
+    const nelGruppo = sel.includes(clip.id)
+    const aggiunge = type === 'move' && (ctrl || e.shiftKey)
+    if (!aggiunge) {
+      // trascinare una clip del gruppo muove il gruppo; toccarne un'altra lo scioglie
+      if (nelGruppo && type === 'move') setSelezione([...sel.filter((x) => x !== clip.id), clip.id])
+      else setSelected(clip.id)
+    }
+    if (clip.locked && !aggiunge) return
     setDrag({
-      type, modo, id: clip.id, trackId: clip.trackId, kind: clip.kind,
+      n: ++gesto.current, progetto: projectRef.current, finito: false,
+      type, modo, id: clip.id, trackId: clip.trackId, kind: clip.kind, link: clip.link || null,
+      gruppo: type === 'move' && modo === 'move' && nelGruppo ? sel : [clip.id],
+      aggiunge, bloccata: clip.locked, x0: e.clientX, y0: e.clientY, mosso: false, guida: null,
       t0: timeAt(e.clientX),
       start: clip.start, duration: clip.duration, in: clip.in || 0,
       speed: clip.speed || 1,
       newStart: clip.start, newDuration: clip.duration, newIn: clip.in || 0,
-      newTrack: clip.trackId, laneRects,
+      newTrack: clip.trackId,
     })
-  }, [setSelected, timeAt])
+  }, [setSelected, setSelezione, timeAt])
 
   useEffect(() => {
     if (!drag) return
-    const snapPoints = []
-    for (const t of project.tracks) {
-      for (const c of t.clips) {
-        if (c.id === drag.id) continue
-        snapPoints.push(c.start, c.end)
-      }
+    // le clip che si muovono insieme (gruppo e collegate) non sono appigli:
+    // agganciandosi alla loro vecchia posizione la clip tornava da dove veniva
+    const tutte = project.tracks.flatMap((t) => t.clips)
+    const legami = new Set(tutte.filter((c) => drag.gruppo.includes(c.id) && c.link).map((c) => c.link))
+    const snapPoints = [0, playheadRef.current, ...(project.markers || []).map((m) => m.t)]
+    if (tratto) snapPoints.push(...[tratto.a, tratto.b].filter((x) => x != null))
+    for (const c of tutte) {
+      if (drag.gruppo.includes(c.id) || (c.link && legami.has(c.link))) continue
+      snapPoints.push(c.start, c.end)
     }
-    snapPoints.push(0, playhead)
 
     /**
-     * Aggancio ai bordi vicini.
+     * Aggancio ai bordi vicini: ritorna [valore, appiglio o null].
      *
      * La tolleranza nasce in pixel, ma va usata in secondi: allontanando lo
      * zoom quegli otto pixel diventavano quasi un secondo, e su una timeline
@@ -136,14 +184,20 @@ export default function Timeline({
      * tutto, come negli altri montaggi.
      */
     const snap = (v, libero) => {
-      if (libero) return v
-      const tol = Math.min(0.25, SNAP_PX / pxPerSec)
-      let best = v, bestD = tol
+      if (libero) return [v, null]
+      let best = v, bestD = Math.min(0.25, SNAP_PX / pxPerSec), g = null
       for (const p of snapPoints) {
         const d = Math.abs(p - v)
-        if (d < bestD) { best = p; bestD = d }
+        if (d < bestD) { best = p; bestD = d; g = p }
       }
-      return best
+      return [best, g]
+    }
+    // una clip spostata si aggancia con la testa o con la coda, quella piu' vicina
+    const snapClip = (v, dur, libero) => {
+      const [a, ga] = snap(v, libero)
+      const [b, gb] = snap(v + dur, libero)
+      if (gb != null && (ga == null || Math.abs(b - dur - v) < Math.abs(a - v))) return [Math.max(0, b - dur), gb]
+      return [a, ga]
     }
 
     const corsie = () => Array.from(document.querySelectorAll('[data-lane]')).map((el) => ({
@@ -151,92 +205,246 @@ export default function Timeline({
     }))
 
     const onMove = (e) => {
-      const libero = e.altKey
+      const fermo = Math.abs(e.clientX - drag.x0) <= MORTI_PX && Math.abs(e.clientY - drag.y0) <= MORTI_PX
+      if (drag.bloccata || dragRef.current?.finito || (fermo && !dragRef.current?.mosso)) return
+      // vicino ai bordi la timeline scorre: si arriva anche dove non si vede
+      const el = scrollRef.current
+      const r = el?.getBoundingClientRect()
+      if (r?.width > HEAD + 120) {
+        if (e.clientX > r.right - 30) el.scrollLeft += 18
+        else if (e.clientX < r.left + HEAD + 20) el.scrollLeft -= 18
+      }
+      const libero = e.altKey === aggancio     // Alt fa il contrario dell'impostazione
       const dt = timeAt(e.clientX) - drag.t0
       setDrag((d) => {
         if (!d) return d
-        const next = { ...d }
+        const next = { ...d, mosso: true, guida: null }
         if (d.modo === 'slip') {
           // come la pellicola sotto la finestra: trascinare a destra mostra fotogrammi prima
           next.newIn = Math.max(0, d.in - dt * d.speed)
-        } else if (d.modo === 'slide') {
-          next.newStart = Math.max(0, snap(d.start + dt, libero))
         } else if (d.type === 'move') {
-          next.newStart = Math.max(0, snap(d.start + dt, libero))
-          const lane = corsie().find(
-            (l) => e.clientY >= l.rect.top && e.clientY <= l.rect.bottom && l.kind === d.kind)
-          next.newTrack = lane ? lane.id : d.trackId
+          const [v, g] = snapClip(d.start + dt, d.duration, libero)
+          next.newStart = Math.max(0, v)
+          next.guida = g
+          if (d.modo === 'move') {
+            const lane = corsie().find(
+              (l) => e.clientY >= l.rect.top && e.clientY <= l.rect.bottom && l.kind === d.kind)
+            next.newTrack = lane ? lane.id : d.trackId
+          }
         } else if (d.type === 'trim-r') {
-          next.newDuration = Math.max(0.05, snap(d.start + d.duration + dt, libero) - d.start)
+          const [v, g] = snap(d.start + d.duration + dt, libero)
+          next.newDuration = Math.max(0.05, v - d.start)
+          next.guida = g
         } else {
           // il bordo sinistro consuma sorgente: cambiano start, durata e attacco
           const limit = d.start + d.duration - 0.05
-          const ns = clamp(snap(d.start + dt, libero), Math.max(0, d.start - d.in / d.speed), limit)
+          const [v, g] = snap(d.start + dt, libero)
+          const ns = clamp(v, Math.max(0, d.start - d.in / d.speed), limit)
           const shift = ns - d.start
           next.newStart = ns
           next.newDuration = d.duration - shift
           next.newIn = Math.max(0, d.in + shift * d.speed)
+          next.guida = g
         }
+        dragRef.current = next
         return next
       })
     }
 
     const onUp = () => {
       const d = dragRef.current
-      setDrag(null)
+      if (!d?.mosso) setDrag(null)
       if (!d) return
+      if (!d.mosso) {
+        const sel = selRef.current
+        if (d.aggiunge) setSelezione(sel.includes(d.id) ? sel.filter((x) => x !== d.id) : [...sel, d.id])
+        else if (d.type === 'move' && sel.length > 1) setSelected(d.id)
+        return
+      }
+      if (d.aggiunge) setSelected(d.id)
       const moved =
         Math.abs(d.newStart - d.start) > 1e-3 ||
         Math.abs(d.newDuration - d.duration) > 1e-3 ||
         Math.abs(d.newIn - d.in) > 1e-3 ||
         d.newTrack !== d.trackId
-      if (!moved) return
-      const fallito = (err) => setError(err.message)
+      if (!moved) { setDrag(null); return }
+      // la clip resta dov'e' stata lasciata finche' il server non risponde:
+      // toglierla prima la faceva tornare indietro per un istante
+      const fermo = { ...d, finito: true, guida: null }
+      dragRef.current = fermo
+      setDrag(fermo)
+      const manda = (op, args) => run(op, args).catch((err) => setError(err.message))
+        .finally(() => setDrag((x) => (x?.n === d.n ? null : x)))
       if (d.modo === 'slip') {
-        run('slip_clip', { clip_id: d.id, delta: round(d.newIn - d.in) }).catch(fallito)
+        manda('slip_clip', { clip_id: d.id, delta: round(d.newIn - d.in) })
       } else if (d.modo === 'slide') {
-        run('slide_clip', { clip_id: d.id, delta: round(d.newStart - d.start) }).catch(fallito)
+        manda('slide_clip', { clip_id: d.id, delta: round(d.newStart - d.start) })
       } else if (d.modo === 'ripple') {
         const args = d.type === 'trim-r'
           ? { clip_id: d.id, edge: 'end', delta: round(d.newDuration - d.duration) }
           : { clip_id: d.id, edge: 'start', delta: round(d.newStart - d.start) }
-        run('ripple_trim', args).catch(fallito)
+        manda('ripple_trim', args)
       } else if (d.modo === 'roll') {
         if (d.type === 'trim-r') {
-          run('roll_edit', { clip_id: d.id, delta: round(d.newDuration - d.duration) }).catch(fallito)
+          manda('roll_edit', { clip_id: d.id, delta: round(d.newDuration - d.duration) })
         } else {
           // il bordo sinistro e' il taglio con la clip prima: si sposta quello
           const track = project.tracks.find((t) => t.id === d.trackId)
           const prima = track?.clips.find((c) => c.id !== d.id && Math.abs(c.end - d.start) < 1e-3)
-          if (!prima) { setError('roll: no clip butted before this one'); return }
-          run('roll_edit', { clip_id: prima.id, delta: round(d.newStart - d.start) }).catch(fallito)
+          if (!prima) { setDrag(null); setError('roll: no clip butted before this one'); return }
+          manda('roll_edit', { clip_id: prima.id, delta: round(d.newStart - d.start) })
         }
+      } else if (d.type === 'move' && d.gruppo.length > 1) {
+        const pari = project.tracks.filter((t) => t.kind === d.kind).map((t) => t.id)
+        // un'altra traccia vale per tutte solo se il gruppo e' tutto di un tipo
+        const misto = project.tracks.some((t) => t.kind !== d.kind && t.clips.some((c) => d.gruppo.includes(c.id)))
+        manda('move_clips', { clip_ids: d.gruppo, delta: round(d.newStart - d.start),
+          layers: misto ? 0 : pari.indexOf(d.newTrack) - pari.indexOf(d.trackId) })
       } else {
         const args = d.type === 'move'
           ? { clip_id: d.id, start: round(d.newStart), track_id: d.newTrack }
           : { clip_id: d.id, start: round(d.newStart), duration: round(d.newDuration), in_: round(d.newIn) }
-        run(d.type === 'move' ? 'move_clip' : 'set_clip', args).catch(fallito)
+        manda(d.type === 'move' ? 'move_clip' : 'set_clip', args)
       }
+    }
+    const annulla = () => { dragRef.current = null; setDrag(null) }
+    const esc = (e) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault(); e.stopPropagation(); annulla()
     }
 
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp, { once: true })
+    window.addEventListener('pointercancel', annulla)
+    window.addEventListener('keydown', esc, true)
     return () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', annulla)
+      window.removeEventListener('keydown', esc, true)
     }
-  }, [drag?.id, drag?.type, pxPerSec, project, playhead, run, setError, timeAt])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag?.n, pxPerSec, project, run, setError, timeAt, aggancio, tratto])
+
+  /** Trascinando sul vuoto di una corsia si selezionano le clip toccate dal riquadro. */
+  const startRiquadro = useCallback((e) => {
+    if (e.button || !e.target.classList.contains('lane')) return
+    document.activeElement?.blur?.()
+    const tiene = e.ctrlKey || e.metaKey || e.shiftKey ? selRef.current : []
+    if (!tiene.length) setSelezione([])
+    const x0 = e.clientX, y0 = e.clientY, t0 = timeAt(e.clientX)
+    let mosso = false
+    const move = (ev) => {
+      if (!mosso && Math.abs(ev.clientX - x0) <= MORTI_PX && Math.abs(ev.clientY - y0) <= MORTI_PX) return
+      mosso = true
+      const t1 = timeAt(ev.clientX)
+      const [a, b] = [Math.min(t0, t1), Math.max(t0, t1)]
+      const [su, giu] = [Math.min(y0, ev.clientY), Math.max(y0, ev.clientY)]
+      const el = scrollRef.current
+      const r = el.getBoundingClientRect()
+      setRiquadro({ a, b, su: su - r.top + el.scrollTop, giu: giu - r.top + el.scrollTop })
+      const dentro = [...document.querySelectorAll('[data-lane]')].filter((l) => {
+        const k = l.getBoundingClientRect()
+        return k.bottom > su && k.top < giu
+      }).map((l) => l.dataset.lane)
+      const presi = projectRef.current.tracks.filter((t) => dentro.includes(t.id))
+        .flatMap((t) => t.clips).filter((c) => c.start < b && c.end > a).map((c) => c.id)
+      setSelezione([...tiene.filter((x) => !presi.includes(x)), ...presi])
+    }
+    const fine = () => {
+      setRiquadro(null)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', fine)
+      window.removeEventListener('pointercancel', fine)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', fine)
+    window.addEventListener('pointercancel', fine)
+  }, [setSelezione, timeAt])
 
   // ---- righello ------------------------------------------------------------
   const scrub = (e) => {
+    if (e.button) return
+    document.activeElement?.blur?.()
     scrubbing.current = true
     seek(timeAt(e.clientX))
     const onMove = (ev) => seek(timeAt(ev.clientX))
     window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', () => {
+    const fine = () => {
       window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', fine)
+      window.removeEventListener('pointercancel', fine)
       scrubbing.current = false
-    }, { once: true })
+    }
+    window.addEventListener('pointerup', fine)
+    window.addEventListener('pointercancel', fine)
+  }
+
+  // ---- zoom e parte visibile ----------------------------------------------
+  // Cambiando scala resta fermo il punto sotto il puntatore (rotella) o la
+  // testina (tasti e cursore): prima la vista scappava e bisognava ricercarla.
+  const ancora = useRef(null)
+  const scalaPrima = useRef(pxPerSec)
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    const prima = scalaPrima.current
+    scalaPrima.current = pxPerSec
+    if (!el || prima === pxPerSec) return
+    let a = ancora.current
+    ancora.current = null
+    if (!a) {
+      const x = playheadRef.current * prima - el.scrollLeft
+      a = x >= 0 && x <= el.clientWidth - HEAD ? { t: playheadRef.current, x }
+        : { t: el.scrollLeft / prima, x: 0 }
+    }
+    el.scrollLeft = Math.max(0, a.t * pxPerSec - a.x)
+  }, [pxPerSec])
+
+  const haProgetto = !!project
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return undefined
+    const rotella = (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()       // se no il browser ingrandisce la pagina
+        const x = e.clientX - el.getBoundingClientRect().left - HEAD
+        setPxPerSec?.((p) => {
+          const n = clamp(p * Math.exp(-clamp(e.deltaY, -120, 120) * 0.002), ...ZOOM)
+          if (n !== p) ancora.current = { t: (el.scrollLeft + x) / p, x }
+          return n
+        })
+      } else if (e.shiftKey && !e.deltaX) {
+        e.preventDefault()
+        el.scrollLeft += e.deltaY
+      }
+    }
+    const guarda = () => {
+      // senza misura (scheda nascosta, test) si disegna tutto
+      if (!el.clientWidth) { setVista(null); return }
+      const passo = Math.max(400, el.clientWidth / 2)
+      const a = Math.floor(el.scrollLeft / passo) * passo - passo
+      const b = a + el.clientWidth + passo * 3
+      setVista((v) => (v && v.a === a && v.b === b ? v : { a, b }))
+    }
+    guarda()
+    el.addEventListener('wheel', rotella, { passive: false })
+    el.addEventListener('scroll', guarda, { passive: true })
+    const ro = new ResizeObserver(guarda)
+    ro.observe(el)
+    return () => {
+      el.removeEventListener('wheel', rotella)
+      el.removeEventListener('scroll', guarda)
+      ro.disconnect()
+    }
+  }, [haProgetto, setPxPerSec])
+
+  if (comandi) {
+    comandi.current = {
+      adatta: () => {
+        const w = scrollRef.current?.clientWidth || 0
+        if (w && duration) { setPxPerSec?.(clamp((w - HEAD - 30) / duration, ...ZOOM)); scrollRef.current.scrollLeft = 0 }
+      },
+    }
   }
 
   /**
@@ -268,9 +476,13 @@ export default function Timeline({
     const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
     const step = steps.find((s) => s >= target) || 600
     const out = []
-    for (let t = 0; t <= Math.max(duration, 20) + step; t += step) out.push(t)
+    // solo le tacche a schermo: da vicino, su un video lungo, sono migliaia
+    const fine = Math.max(duration, 20) + step
+    const da = vista ? Math.max(0, Math.floor(vista.a / pxPerSec / step)) : 0
+    const a = vista ? Math.min(fine, vista.b / pxPerSec) : fine
+    for (let i = da; i * step <= a; i++) out.push(Math.round(i * step * 1000) / 1000)
     return out
-  }, [pxPerSec, duration])
+  }, [pxPerSec, duration, vista])
 
   const mediaById = useMemo(
     () => Object.fromEntries((project?.media || []).map((m) => [m.id, m])),
@@ -292,6 +504,9 @@ export default function Timeline({
     }
     return null
   }, [project?.tracks, selected])
+
+  const legamiSel = useMemo(() => new Set((project?.tracks || []).flatMap((t) => t.clips)
+    .filter((c) => c.link && selezione.includes(c.id)).map((c) => c.link)), [project?.tracks, selezione])
 
   const corpo = useMemo(() => {
     if (!project) return null
@@ -389,19 +604,18 @@ export default function Timeline({
                       })
                     }}><Icon name="cestino" size={13} /></button>
                 </div>
-                <input
-                  className="tvol" type="range" min="0" max="2" step="0.05"
-                  value={typeof track.volume === 'number' ? track.volume : 1}
-                  title={`track volume ${Math.round((track.volume ?? 1) * 100)}%`}
-                  onChange={(e) => set({ volume: +e.target.value })}
-                />
+                <Volume valore={track.volume} onCambia={(volume) => set({ volume })} />
               </div>
 
               <div
                 className="lane"
                 data-lane={track.id}
                 data-kind={track.kind}
-                onPointerDown={(e) => { if (e.target.classList.contains('lane')) setSelected(null) }}
+                onPointerDown={startRiquadro}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  if (e.target.classList.contains('lane')) onMenu?.({ x: e.clientX, y: e.clientY, traccia: track.id, t: timeAt(e.clientX) })
+                }}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault()
@@ -417,90 +631,36 @@ export default function Timeline({
                 }}
               >
                 {track.clips.map((clip) => {
-                  const live = drag && drag.id === clip.id
-                  const start = live ? drag.newStart : clip.start
-                  const dur = live ? drag.newDuration : clip.duration
-                  const inPoint = live ? drag.newIn : (clip.in || 0)
-                  if (live && drag.type === 'move' && drag.newTrack !== track.id) return null
-                  const w = Math.max(6, dur * pxPerSec)
-                  const media = mediaById[clip.media]
-                  return (
-                    <div
-                      key={clip.id}
-                      className={[
-                        'clip', track.kind === 'audio' ? 'audio' : '',
-                        clip.type === 'text' ? 'text' : '', clip.type === 'color' ? 'color' : '',
-                        clip.type === 'html' ? 'html' : '',
-                        clip.enabled === false ? 'disabled' : '',
-                        selected === clip.id ? 'sel' : '',
-                        clip.link && clip.link === linkSel && selected !== clip.id ? 'gemella' : '',
-                        clip.link ? 'collegata' : '',
-                      ].join(' ')}
-                      style={{
-                        left: start * pxPerSec, width: w,
-                        ...stripStyle(assets.strip(media), clip, inPoint, pxPerSec, track.kind),
-                      }}
-                      onPointerDown={(e) => startDrag(e, { ...clip, trackId: track.id, kind: track.kind }, 'move')}
-                      onDragOver={(e) => {
-                        // preset e transizioni dalla libreria si lasciano sulla clip
-                        const t = e.dataTransfer.types
-                        if (t.includes('text/preset') || t.includes('text/transition')) {
-                          e.preventDefault(); e.stopPropagation()
-                        }
-                      }}
-                      onDrop={(e) => {
-                        const preset = e.dataTransfer.getData('text/preset')
-                        const trans = e.dataTransfer.getData('text/transition')
-                        if (!preset && !trans) return
-                        e.preventDefault(); e.stopPropagation()
-                        setSelected(clip.id)
-                        if (preset) onPreset?.(preset, clip.id)
-                        else onTransition?.(trans, parseFloat(e.dataTransfer.getData('text/duration')) || 1, clip.id)
-                      }}
-                    >
-                      <div className="handle l" title="Drag: trim · Shift: ripple · Ctrl: roll with the clip before" onPointerDown={(e) =>
-                        startDrag(e, { ...clip, trackId: track.id, kind: track.kind }, 'trim-l')} />
-
-                      {track.kind === 'audio' && media?.audio && (
-                        <Wave peaks={assets.peaks(media)} media={media}
-                          inPoint={inPoint} span={dur * (clip.speed || 1)} />
-                      )}
-                      {/* l'audio della ripresa viaggia con la clip video: si vede
-                          in fondo, come in CapCut, finche' non lo si scollega */}
-                      {track.kind === 'video' && clip.type === 'media' && media?.audio && !clip.audio?.mute && (
-                        <Wave className="wave interna" peaks={assets.peaks(media)} media={media}
-                          inPoint={inPoint} span={dur * (clip.speed || 1)} />
-                      )}
-
-                      <div className="label">{clip.name || clip.type}</div>
-                      {live && !['move', 'trim'].includes(drag.modo) && (
-                        <div className="dragmodo">{drag.modo} {segnato(
+                  let start = clip.start, dur = clip.duration, inPoint = clip.in || 0
+                  let modo = null
+                  if (drag?.mosso) {
+                    const sua = drag.id === clip.id
+                    const legata = clip.link && clip.link === drag.link
+                    if (sua || (legata && drag.gruppo.length === 1)) {
+                      start = drag.newStart; dur = drag.newDuration; inPoint = drag.newIn
+                      if (sua && drag.type === 'move' && drag.newTrack !== track.id) return null
+                      if (sua && !['move', 'trim'].includes(drag.modo)) {
+                        modo = `${drag.modo} ${segnato(
                           drag.modo === 'slip' ? drag.newIn - drag.in
                             : drag.modo === 'slide' || drag.type === 'trim-l' ? drag.newStart - drag.start
-                              : drag.newDuration - drag.duration)}</div>
-                      )}
-                      <div className="tags">
-                        {clip.speed && Math.abs(clip.speed - 1) > 1e-6 ? `${clip.speed}x ` : ''}
-                        {clip.effects?.length ? `fx${clip.effects.length} ` : ''}
-                        {dur.toFixed(2)}s
-                      </div>
-
-                      {clip.fade_in > 0 && (
-                        <div className="fade" style={{ left: 0, width: clip.fade_in * pxPerSec }} />
-                      )}
-                      {clip.fade_out > 0 && (
-                        <div className="fade out" style={{ right: 0, width: clip.fade_out * pxPerSec }} />
-                      )}
-                      {clip.transition?.duration > 0 && (
-                        <div className="trans" style={{ width: clip.transition.duration * pxPerSec }}
-                          title={`transition ${clip.transition.type}`}>
-                          {clip.transition.duration * pxPerSec > 46 ? TR_LABEL[clip.transition.type] || '⤫' : '⤫'}
-                        </div>
-                      )}
-
-                      <div className="handle r" title="Drag: trim · Shift: ripple · Ctrl: roll with the clip after" onPointerDown={(e) =>
-                        startDrag(e, { ...clip, trackId: track.id, kind: track.kind }, 'trim-r')} />
-                    </div>
+                              : drag.newDuration - drag.duration)}`
+                      }
+                    } else if (drag.gruppo.length > 1 && drag.progetto === project && (drag.gruppo.includes(clip.id) || (clip.link && legamiSel.has(clip.link)))) {
+                      start = Math.max(0, clip.start + drag.newStart - drag.start)
+                    }
+                  }
+                  // fuori dallo schermo non si disegna (quella trascinata si')
+                  if (vista && drag?.id !== clip.id
+                    && ((start + dur) * pxPerSec < vista.a || start * pxPerSec > vista.b)) return null
+                  const media = mediaById[clip.media]
+                  return (
+                    <ClipVista key={clip.id} clip={clip} trackId={track.id} kind={track.kind}
+                      locked={track.locked} media={media} start={start} dur={dur} inPoint={inPoint} modo={modo}
+                      pxPerSec={pxPerSec} strip={assets.strip(media)} peaks={assets.peaks(media)}
+                      sel={selezione.includes(clip.id)} tagliata={tagliate.includes(clip.id)}
+                      gemella={!!clip.link && clip.link === linkSel && !selezione.includes(clip.id)}
+                      startDrag={startDrag} onMenu={onMenu} setSelected={setSelected}
+                      onPreset={onPreset} onTransition={onTransition} />
                   )
                 })}
 
@@ -561,14 +721,14 @@ export default function Timeline({
           </div>
       </>
     )
-  }, [project, lanes, drag, assets, selected, linkSel, setSelected, pxPerSec, trackH,
+  }, [project, lanes, drag, assets, selezione, tagliate, legamiSel, linkSel, setSelected, pxPerSec, trackH,
       renaming, mediaById, run, setError, onPreset, onTransition, ask, giunzione, giunzioni,
-      shiftTrack, soloOn, startDrag])
+      shiftTrack, soloOn, startDrag, startRiquadro, timeAt, onMenu, vista])
 
   if (!project) return <div className="timeline" />
 
   return (
-    <div className="timeline">
+    <div className={`timeline ${arrivaTransizione ? 'arriva-transizione' : ''}`}>
       <div className="tl-scroll" ref={scrollRef}>
         <div className="tl-inner" style={{ width }}>
           <div className="ruler" style={{ width }} onPointerDown={scrub}>
@@ -579,14 +739,141 @@ export default function Timeline({
                 <span>{fmt(t)}</span>
               </div>
             ))}
+            {tratto && (
+              <div className="tratto" style={{ left: HEAD + (tratto.a ?? 0) * pxPerSec,
+                width: Math.max(2, ((tratto.b ?? duration) - (tratto.a ?? 0)) * pxPerSec) }} />
+            )}
+            {(project.markers || []).map((m) => (
+              <button key={m.id} className="marker" style={{ left: HEAD + m.t * pxPerSec, '--colore': m.color }}
+                title={`${m.note || 'marker'} · ${fmt(m.t)} (double-click: edit)`} aria-label={`marker ${m.note || fmt(m.t)}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => seek(m.t)} onDoubleClick={() => onMarker?.(m)}
+                onContextMenu={(e) => { e.preventDefault(); onMenu?.({ x: e.clientX, y: e.clientY, marker: m }) }} />
+            ))}
           </div>
 
           {corpo}
+
+          {tratto && (
+            <div className="tratto-corpo" style={{ left: HEAD + (tratto.a ?? 0) * pxPerSec,
+              width: Math.max(2, ((tratto.b ?? duration) - (tratto.a ?? 0)) * pxPerSec) }} />
+          )}
+          {drag?.guida != null && <div className="guida-aggancio" style={{ left: HEAD + drag.guida * pxPerSec }} />}
+          {riquadro && (
+            <div className="riquadro-sel" style={{ left: HEAD + riquadro.a * pxPerSec, top: riquadro.su,
+              width: (riquadro.b - riquadro.a) * pxPerSec, height: riquadro.giu - riquadro.su }} />
+          )}
 
           <div className="playhead" style={{ left: HEAD + playhead * pxPerSec }} />
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * Una clip in timeline. In memo: trascinandone una, o girando pagina durante la
+ * riproduzione, si ridisegna quella che cambia e non le altre centinaia.
+ */
+const ClipVista = memo(function ClipVista({
+  clip, trackId, kind, locked, media, start, dur, inPoint, modo, pxPerSec, strip, peaks,
+  sel, tagliata, gemella, startDrag, onMenu, setSelected, onPreset, onTransition,
+}) {
+  const prendi = (tipo) => (e) => startDrag(e, { ...clip, trackId, kind, locked }, tipo)
+  return (
+    <div
+      data-clip={clip.id}
+      className={[
+        'clip', kind === 'audio' ? 'audio' : '',
+        clip.type === 'text' ? 'text' : '', clip.type === 'color' ? 'color' : '',
+        clip.type === 'html' ? 'html' : '', clip.type === 'adjust' ? 'adjust' : '',
+        clip.enabled === false ? 'disabled' : '',
+        sel ? 'sel' : '', tagliata ? 'tagliata' : '', gemella ? 'gemella' : '', clip.link ? 'collegata' : '',
+      ].join(' ')}
+      style={{
+        left: start * pxPerSec, width: Math.max(6, dur * pxPerSec),
+        ...stripStyle(strip, clip, inPoint, pxPerSec, kind),
+      }}
+      onPointerDown={prendi('move')}
+      onContextMenu={(e) => {
+        e.preventDefault(); e.stopPropagation()
+        onMenu?.({ x: e.clientX, y: e.clientY, clip: clip.id })
+      }}
+      onDragOver={(e) => {
+        // preset e transizioni dalla libreria si lasciano sulla clip
+        const t = e.dataTransfer.types
+        if (t.includes('text/preset') || t.includes('text/transition')) {
+          e.preventDefault(); e.stopPropagation()
+        }
+      }}
+      onDrop={(e) => {
+        const preset = e.dataTransfer.getData('text/preset')
+        const trans = e.dataTransfer.getData('text/transition')
+        if (!preset && !trans) return
+        e.preventDefault(); e.stopPropagation()
+        setSelected(clip.id)
+        if (preset) onPreset?.(preset, clip.id)
+        else onTransition?.(trans, parseFloat(e.dataTransfer.getData('text/duration')) || 1, clip.id)
+      }}
+    >
+      <div className="handle l" title="Drag: trim · Shift: ripple · Ctrl: roll with the clip before"
+        onPointerDown={prendi('trim-l')} />
+
+      {kind === 'audio' && media?.audio && (
+        <Wave peaks={peaks} media={media} inPoint={inPoint} span={dur * (clip.speed || 1)} />
+      )}
+      {/* l'audio della ripresa viaggia con la clip video: si vede
+          in fondo, come in CapCut, finche' non lo si scollega */}
+      {kind === 'video' && clip.type === 'media' && media?.audio && !clip.audio?.mute && (
+        <Wave className="wave interna" peaks={peaks} media={media}
+          inPoint={inPoint} span={dur * (clip.speed || 1)} />
+      )}
+
+      <div className="label">{clip.name || clip.type}</div>
+      {modo && <div className="dragmodo">{modo}</div>}
+      <div className="tags">
+        {clip.speed && Math.abs(clip.speed - 1) > 1e-6 ? `${clip.speed}x ` : ''}
+        {clip.effects?.length ? `fx${clip.effects.length} ` : ''}
+        {dur.toFixed(2)}s
+      </div>
+
+      {clip.fade_in > 0 && (
+        <div className="fade" style={{ left: 0, width: clip.fade_in * pxPerSec }} />
+      )}
+      {clip.fade_out > 0 && (
+        <div className="fade out" style={{ right: 0, width: clip.fade_out * pxPerSec }} />
+      )}
+      {clip.transition?.duration > 0 && (
+        <div className="trans" style={{ width: clip.transition.duration * pxPerSec }}
+          title={`transition ${clip.transition.type}`}>
+          {clip.transition.duration * pxPerSec > 46 ? TR_LABEL[clip.transition.type] || '⤫' : '⤫'}
+        </div>
+      )}
+
+      <div className="handle r" title="Drag: trim · Shift: ripple · Ctrl: roll with the clip after"
+        onPointerDown={prendi('trim-r')} />
+    </div>
+  )
+})
+
+/**
+ * Volume della traccia. Il progetto cambia quando si lascia il cursore: mandare
+ * ogni passo riempiva l'undo di decine di voci per un gesto solo.
+ */
+function Volume({ valore, onCambia }) {
+  const [bozza, setBozza] = useState(null)
+  const animato = isKf(valore)
+  const v = bozza ?? (typeof valore === 'number' ? valore : 1)
+  const conferma = () => {
+    if (bozza != null && bozza !== valore) onCambia(bozza)
+    setBozza(null)
+  }
+  return (
+    <input className="tvol" type="range" min="0" max="2" step="0.05" value={v} disabled={animato}
+      aria-label="track volume"
+      title={animato ? 'The volume of this track is automated with keyframes' : `track volume ${Math.round(v * 100)}%`}
+      onChange={(e) => setBozza(+e.target.value)}
+      onPointerUp={conferma} onKeyUp={conferma} onBlur={conferma} />
   )
 }
 

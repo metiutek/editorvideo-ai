@@ -88,7 +88,7 @@ def test_traccia_di_sottotitoli_nel_file(tmp_path, assets, nome, codec, atteso):
                                                       quality="draft", subtitle_track=t,
                                                       subtitle_lang="eng"))
     assert ("subtitle", atteso, "eng") in _flussi(out)
-    assert any("sottotitoli" in w for w in r.warnings)
+    assert any("subtitle" in w for w in r.warnings)
     # il webm con audio esce: l'AAC predefinito non ci sta, va in Opus
     assert any(f[0] == "audio" for f in _flussi(out))
 

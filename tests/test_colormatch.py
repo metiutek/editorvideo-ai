@@ -130,7 +130,7 @@ def test_effetto_colormatch_e_un_filtro_valido():
         {"r_gain": 1.2, "r_off": 0.05, "g_gain": 1.0, "g_off": 0.0,
          "b_gain": 0.8, "b_off": -0.03}, fx.Ctx())
     assert chain[0].startswith("lutrgb=")
-    assert "val*0.8-7.65" in chain[0], "offset negativo scritto male"
+    assert "val*0.8-0.03*maxval" in chain[0], "offset negativo scritto male"
     subprocess.run([
         ffmpeg.binary("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y",
         "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=0.2",
