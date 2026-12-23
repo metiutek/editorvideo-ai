@@ -143,7 +143,7 @@ const VUOTO = []
 const piano = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 export default function MediaBin({
-  project, run, setError, onOpenSource, onImport, uploading, onAnnulla, ask,
+  project, run, setError, onOpenSource, onImport, uploading, onAnnulla, ask, tipo = null,
 }) {
   const fileInput = useRef(null)
   const [open, setOpen] = useState({})
@@ -151,7 +151,9 @@ export default function MediaBin({
   // il tratteggio di lista e cartelle si spegne comunque finisca il trascinamento
   useFineTrascinamento(useCallback(() => setDragOver(null), []))
   const [newFolder, setNewFolder] = useState(null)   // nome in scrittura, null = nessuno
-  const tutti = project?.media || VUOTO
+  // le pagine di un lavoro solo mostrano i file che servono a quello
+  const tutti = useMemo(() => (project?.media || VUOTO).filter((m) => !tipo || (tipo === 'audio') === (m.kind === 'audio')),
+    [project?.media, tipo])
   const [cerca, setCerca] = useState('')
   // si cerca anche in cio' che l'assistente ha annotato guardando il girato
   const media = useMemo(() => {

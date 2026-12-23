@@ -172,22 +172,6 @@ export function rispostaEq(bands, f, fs = 48000) {
 
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
-/**
- * Geometria del riquadro di trasformazione: dai valori del progetto (pixel del
- * canvas, origine al centro) ai pixel dell'immagine mostrata a schermo.
- *
- * E' una funzione pura per poterla verificare senza browser: e' il punto in cui
- * un errore di conversione sposterebbe il riquadro rispetto all'immagine.
- */
-export function transformBox({ box, canvas, native, x = 0, y = 0, scale = 1 }) {
-  const k = box.w / canvas.width          // pixel a schermo per pixel di progetto
-  const w = native.width * scale * k
-  const h = native.height * scale * k
-  const cx = box.left + box.w / 2 + x * k
-  const cy = box.top + box.h / 2 + y * k
-  return { k, left: cx - w / 2, top: cy - h / 2, width: w, height: h }
-}
-
 export const allClips = (project) =>
   project ? project.tracks.flatMap((t) => t.clips.map((c) => ({ ...c, trackId: t.id, kind: t.kind }))) : []
 
@@ -223,7 +207,7 @@ export function mostraEsatto({ diretta, prova, approssimato, playing, url, pendi
 
 /**
  * Il progetto come lo vede l'anteprima mentre si scrive un testo: la bozza
- * dell'inspector (`{ id, text: {...} }`) sopra al documento del server, che
+ * dell'inspector o del monitor (`{ id, text: {...}, transform: {...} }`) sopra al documento del server, che
  * arriva solo quando la modifica e' partita. Senza, il monitor restava fermo
  * al testo di prima per tutto il tempo di un giro di rete per tasto.
  * Ritorna lo stesso oggetto se non c'e' niente da sovrapporre.
@@ -237,7 +221,9 @@ export function conRitocco(project, ritocco) {
     return {
       ...tr,
       clips: tr.clips.map((c) => (c.id === ritocco.id
-        ? { ...c, text: { ...(c.text || {}), ...ritocco.text } } : c)),
+        ? { ...c,
+            ...(ritocco.text ? { text: { ...(c.text || {}), ...ritocco.text } } : {}),
+            ...(ritocco.transform ? { transform: { ...(c.transform || {}), ...ritocco.transform } } : {}) } : c)),
     }
   })
   return trovato ? { ...project, tracks } : project

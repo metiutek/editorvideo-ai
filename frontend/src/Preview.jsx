@@ -3,7 +3,7 @@ import { api } from './api.js'
 import Gizmo from './Gizmo.jsx'
 import LivePlayer from './LivePlayer.jsx'
 import useFrame from './useFrame.js'
-import { mostraEsatto } from './util.js'
+import { conRitocco, mostraEsatto } from './util.js'
 
 const SEGMENT = 12   // secondi renderizzati per volta durante la riproduzione
 // Il primo pezzo si aspetta da fermi, con il dito ancora sul tasto play: va
@@ -20,10 +20,14 @@ const PRIMO = 4
 export default function Preview({
   project, revision, playhead, seek, playing, setPlaying, clip, run, setError, prova,
   diretta = true, pickArea = false, onArea, onCancelArea, ritocco = false,
-  velocita = 1, ciclo = null,
+  velocita = 1, ciclo = null, zoom = 1, setScelta, onApri,
 }) {
+  // cio' che si sta trascinando sul monitor: si vede subito, al progetto va al rilascio
+  const [bozza, setBozza] = useState(null)
+  // in "exact" il filmato lo fa ffmpeg, ma da fermi si lavora sulla composizione del
+  // browser coperta dal fotogramma esatto: cosi' gli elementi si prendono in tutti e due i modi
+  const viva = diretta || !playing
   const videoRef = useRef(null)
-  const imgRef = useRef(null)
   const [segment, setSegment] = useState(null)   // {start, duration, url}
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(null)
@@ -108,7 +112,7 @@ export default function Preview({
   // rifare tutto (glitch, warp, LUT...): senza, non c'era modo di vedere un
   // effetto se non passando a "fedele". In modalita' fedele e per la prova di
   // un effetto serve sempre.
-  const usaFrame = !empty && !playing && (!diretta || prova || approssimato)
+  const usaFrame = !empty && !playing && (!diretta || !!prova || approssimato)
   const frame = useFrame(
     usaFrame
       ? api.frameUrl(Math.min(playhead, Math.max(0, duration - 0.02)), revision, 960, prova)
@@ -117,8 +121,8 @@ export default function Preview({
   // il fotogramma esatto copre la diretta solo se e' quello della testina: uno
   // vecchio mentre si trascina mostrerebbe l'istante sbagliato
   // e mentre si scrive un testo il fotogramma e' quello di prima: coprirebbe la bozza
-  const esatto = !ritocco
-    && mostraEsatto({ diretta, prova, approssimato, playing, url: frame.url, pending: frame.pending })
+  const esatto = !ritocco && !bozza
+    && mostraEsatto({ diretta: viva, prova, approssimato: approssimato || !diretta, playing, url: frame.url, pending: frame.pending })
 
   return (
     <div className="preview">
@@ -126,12 +130,16 @@ export default function Preview({
         <div className="empty">
           The timeline is empty.<br />Import media with Ctrl+I, then drag it onto a track.
         </div>
-      ) : diretta && !prova ? (
+      ) : viva && !prova ? (
         <>
-          <LivePlayer project={project} playhead={playhead} seek={seek}
+          <LivePlayer project={conRitocco(project, bozza)} playhead={playhead} seek={seek}
             playing={playing} setPlaying={setPlaying} onApprossimato={setApprossimato}
-            esatto={esatto ? frame.url : null} velocita={velocita} ciclo={ciclo} />
-          {approssimato && (
+            esatto={esatto ? frame.url : null} velocita={velocita} ciclo={ciclo} zoom={zoom}
+            sopra={playing || pickArea ? null : (m) => (
+              <Gizmo {...m} project={conRitocco(project, bozza)} scelta={clip?.id ?? null} setScelta={setScelta} playhead={playhead}
+                run={run} setError={setError} onBozza={setBozza} onApri={onApri} />
+            )} />
+          {(approssimato || !diretta) && (
             esatto ? (
               <div className="badge sottile" title="Frame computed by ffmpeg, identical to the export.">
                 Exact frame
@@ -167,9 +175,7 @@ export default function Preview({
         </>
       ) : (
         <>
-          {frame.url && <img ref={imgRef} src={frame.url} alt="" />}
-          <Gizmo project={project} clip={clip} imgRef={imgRef} playhead={playhead}
-            run={run} setError={setError} />
+          {frame.url && <img src={frame.url} alt="" />}
           {prova
             ? <div className="badge prova">{prova.label} — preview, not applied</div>
             : frame.pending && <div className="badge sottile">Updating…</div>}
@@ -226,7 +232,7 @@ function AreaPicker({ onArea, onCancel }) {
       const y = Math.max(0, Math.min(1, ay))
       const w = Math.max(0, Math.min(1, ax + ultimo.w / f.width) - x)
       const h = Math.max(0, Math.min(1, ay + ultimo.h / f.height) - y)
-      if (w > 0.005 && h > 0.005) onArea?.({ x, y, w, h })
+      if (w > 0.005 && h > 0.005) onArea?.({ x, y, w, h, cx: r.left + ultimo.x + ultimo.w, cy: r.top + ultimo.y })
     }
     ref.current.addEventListener('pointermove', move)
     ref.current.addEventListener('pointerup', up, { once: true })

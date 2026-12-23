@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Modal } from './Dialogs.jsx'
+import { Colori } from './Marker.jsx'
 import Icon from './Icons.jsx'
 import { COMANDI, GESTI, leggibile, tastoDi } from './scorciatoie.js'
 
@@ -102,7 +103,9 @@ export function MenuContestuale({ x, y, voci, onClose }) {
 /** La nota di un marker: si scrive, si corregge, si elimina. */
 export function NotaMarker({ marker, onSalva, onElimina, onClose }) {
   const [nota, setNota] = useState(marker.note || '')
-  const salva = () => { onSalva(nota); onClose() }
+  const [colore, setColore] = useState(marker.color)
+  const [durata, setDurata] = useState(marker.duration || 0)
+  const salva = () => { onSalva({ note: nota, color: colore, duration: Number(durata) || 0 }); onClose() }
   return (
     <Modal narrow title="Marker" onClose={onClose}
       actions={<>
@@ -113,6 +116,11 @@ export function NotaMarker({ marker, onSalva, onElimina, onClose }) {
       </>}>
       <input value={nota} placeholder="What to remember here" aria-label="marker note"
         onChange={(e) => setNota(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') salva() }} />
+      <div className="mk-modale">
+        <Colori valore={colore} onScegli={setColore} />
+        <label>Length (s)<input type="number" min="0" step="0.5" value={durata} aria-label="marker length"
+          title="0 marks a point, more marks a stretch" onChange={(e) => setDurata(e.target.value)} /></label>
+      </div>
     </Modal>
   )
 }

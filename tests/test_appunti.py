@@ -226,6 +226,28 @@ def test_marker_nel_documento_completo_e_annullabili(s):
     assert len(s.project.markers) == 1
 
 
+def test_marker_colore_durata_e_spostamento(s):
+    m = s.add_marker(1, "buio", kind="problema")
+    assert m["color"] == "#E5534B"                      # ogni tipo nasce col suo colore
+    assert s.add_marker(2, color="#112233")["color"] == "#112233"
+    s.set_marker(m["id"], t=1.5, color="#57AB5A", duration=2)
+    k = next(x for x in s.project.markers if x.id == m["id"])
+    assert (k.t, k.color, k.duration, k.note) == (1.5, "#57AB5A", 2.0, "buio")
+    with pytest.raises(EditError, match="colour"):
+        s.set_marker(m["id"], color="red;x")
+    with pytest.raises(ValueError, match="colour"):
+        s.add_marker(3, color="rosso")
+
+
+def test_il_nome_del_titolo_segue_il_testo_finche_non_lo_si_cambia(s):
+    c = s.add_text("Ciao", start=0, duration=1)
+    s.set_text(c.id, text="Buongiorno")
+    assert s.project.find_clip(c.id)[1].name == "Buongiorno"
+    s.project.find_clip(c.id)[1].name = "titolo di testa"
+    s.set_text(c.id, text="Altro")
+    assert s.project.find_clip(c.id)[1].name == "titolo di testa"
+
+
 # ---- API -------------------------------------------------------------------
 
 def test_annullare_un_export_ferma_ffmpeg_e_toglie_il_mezzo_file(s, tmp_path, monkeypatch):

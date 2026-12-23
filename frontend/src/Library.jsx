@@ -24,10 +24,13 @@ const leggiAperte = () => {
  * occupa due righe per ognuna delle cento in elenco.
  */
 export default function Library({
-  library, blocks, effects, clip, onPreset, onEffect, onTransition, onBlock, onParticelle, onSuMisura, setError, onProva,
+  library, blocks, effects, clip, onPreset, onEffect, onTransition, onBlock, onParticelle, onSuMisura, setError, onProva, cartelle = null,
 }) {
   const [q, setQ] = useState('')
-  const [aperte, setAperte] = useState(leggiAperte)
+  const [salvate, setAperte] = useState(leggiAperte)
+  // una pagina con poche cartelle le mostra gia' aperte: lo stato salvato e' quello di Edit
+  const [chiuse, setChiuse] = useState(() => new Set())
+  const aperte = useMemo(() => (cartelle ? new Set(cartelle.filter((c) => !chiuse.has(c))) : salvate), [cartelle, chiuse, salvate])
   const [scelta, setScelta] = useState(null)   // chiave della voce
   const [vals, setVals] = useState({})
   const [mie, setMie] = useState([])           // particelle salvate da chi monta
@@ -67,11 +70,11 @@ export default function Library({
       ...(mie.length ? [['Saved by you', particelle(mie.map((p) => [p.id, p.nome]))]] : [])]],
       ['Audio effects', fx('audio')],
       ['Audio presets', preset('audio', 'preset')],
-    ].map(([nome, gruppi]) => [nome, gruppi
+    ].filter(([nome]) => !cartelle || cartelle.includes(nome)).map(([nome, gruppi]) => [nome, gruppi
       .map(([g, l]) => [g, q ? l.filter((v) => corrisponde(q, v.nome, v.desc, g, nome)) : l])
       .filter(([, l]) => l.length)])
       .filter(([, gruppi]) => gruppi.length)
-  }, [library, blocks, effects, mie, q])
+  }, [library, blocks, effects, mie, q, cartelle])
 
   const chiave = (v) => `${v.tipo}:${v.kind || ''}:${v.id}`
   const voce = useMemo(() => {
@@ -79,10 +82,10 @@ export default function Library({
     return null
   }, [albero, scelta])
 
-  const apri = (nome) => setAperte((s) => {
+  const apri = (nome) => (cartelle ? setChiuse : setAperte)((s) => {
     const n = new Set(s)
     if (n.has(nome)) n.delete(nome); else n.add(nome)
-    try { localStorage.setItem('vedit.effetti', JSON.stringify([...n])) } catch { /* solo questa sessione */ }
+    if (!cartelle) try { localStorage.setItem('vedit.effetti', JSON.stringify([...n])) } catch { /* solo questa sessione */ }
     return n
   })
 

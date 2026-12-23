@@ -165,6 +165,13 @@ Conseguenze pratiche quando modifichi qualcosa:
   angoli da 3px, niente ombre fuori da menu e finestre, etichette con l'iniziale maiuscola. Ogni
   comando ha un posto nella barra dei menu (`BarraMenu.jsx`, voci in `App.jsx`), i pulsanti solo cio'
   che si usa di continuo. Per provarla senza toccare l'editor aperto: `VEDIT_API=http://127.0.0.1:<porta> npm run dev`;
+- **monitor** → la geometria sta in `frontend/src/tela.js` (funzioni pure, provate in `test-util.mjs`): pixel di
+  progetto dal centro del quadro, come `transform`. `Gizmo.jsx` traduce un gesto in *una* operazione dello
+  Store. `inQuadro` ripete l'ordine di disegno di `graph.build_video`: se cambia li', cambia anche qui.
+  I gesti si provano montati in `frontend/mani.mjs`;
+- **pagine** (Edit, Video, Titles, Color, Audio, Deliver) → `frontend/src/pagine.js` dice schede, cartelle
+  degli effetti, sezioni dell'inspector e tracce di ognuna. *Edit* ha tutto: una scheda nuova va messa
+  anche li', e `apriScheda` ci torna da sola quando la pagina aperta non ce l'ha;
 - **scorciatoia o comando della UI** → una voce in `frontend/src/scorciatoie.js` (tasto, guida e menu
   leggono tutti da li') e una in `esegui` di `App.jsx`; `frontend/tasti.mjs` la prova montata;
 - **cambio al grafo** → `pytest -m slow` esegue i render reali: è lì che si scoprono le

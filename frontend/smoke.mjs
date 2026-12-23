@@ -220,6 +220,7 @@ for (let i = 0; i < 20; i++) {
 }
 await new Promise((r) => setTimeout(r, 120))
 const partite = richieste().length - prima
+const dalVivo = !!root.querySelector('.livecanvas .livelayer')
 const srcDurante = root.querySelector('.preview img')?.getAttribute('src') || ''
 
 // ---- anteprime nel pannello media -----------------------------------------
@@ -395,7 +396,8 @@ checks.push(
   ['catalogo: hover non applica l effetto', !haApplicato],
   ['anteprima: primo fotogramma mostrato', srcIniziale.includes('/api/frame')],
   ['anteprima: una richiesta alla volta', partite === 1],
-  ['anteprima: il fotogramma resta a video', srcDurante === srcIniziale],
+  // mentre si calcola il nuovo si vede il vecchio o la composizione dal vivo, mai il nero
+  ['anteprima: il monitor non resta vuoto', srcDurante === srcIniziale || dalVivo],
   ['bin: fotogramma sui video', conFotogramma.length === 1],
   ['bin: onda sugli audio', conOnda.length === 1],
 )

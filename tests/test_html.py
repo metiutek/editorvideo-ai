@@ -478,3 +478,29 @@ def test_ultimi_fotogrammi_della_clip_non_sono_neri(tmp_path):
             pytest.skip(str(exc))
         px = Image.open(out).convert("RGB").getpixel((160, 90))
         assert px[atteso] > 200, (t, px)
+
+
+@pytest.mark.slow
+def test_la_pagina_dice_dove_sta_la_grafica(tmp_path):
+    """Il riquadro sul monitor sta intorno a cio' che si vede, non a tutto il quadro."""
+    _browser_o_salta()
+    from playwright.sync_api import sync_playwright
+
+    pagina = ('<html><body style="margin:0"><div style="position:absolute;left:40px;top:100px;width:80px;height:20px;'
+              'background:#fff"></div><div style="opacity:0;width:300px;height:170px;background:red"></div></body></html>')
+    f = tmp_path / "p.html"
+    f.write_text(htmlclip.compose(pagina, 30), encoding="utf-8")
+    (tmp_path / "o.html").write_text(
+        '<iframe src="p.html" width=320 height=180 style="border:0"></iframe><script>addEventListener("message",'
+        '(e)=>{if(e.data.vedit==="ready")frames[0].postMessage({vedit:"seek",t:0.5,misura:true},"*");'
+        'if(e.data.vedit==="misura")window.r=e.data.r})</script>', encoding="utf-8")
+    with sync_playwright() as p:
+        try:
+            browser = htmlclip._lancia(p)
+        except htmlclip.HtmlNonDisponibile as exc:
+            pytest.skip(str(exc))
+        pg = browser.new_page()
+        pg.goto((tmp_path / "o.html").as_uri())
+        pg.wait_for_function("window.r", timeout=15000)
+        assert pg.evaluate("window.r") == [40, 100, 80, 20]
+        browser.close()

@@ -1,120 +1,270 @@
-import React, { useEffect, useState } from 'react'
-import { isKf, sampleKf, transformBox } from './util.js'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import Icon from './Icons.jsx'
+import { ancoraTesto, areeDi, attornoAlCentro, calamita, conChiave, dentro, forma, inQuadro, misure, pieno,
+  rettArea, rettMedia, testoScalato, tiraArea, trasformaA, versoLocale } from './tela.js'
+
+const tondo = (v) => Math.round(v * 100) / 100
+const ANGOLI = ['tl', 'tr', 'bl', 'br']
+const NOMI_AREA = { mask_blur: 'Blur', mask_pixelate: 'Mosaic', mask_box: 'Cover', mask_outline: 'Outline',
+  mask_spotlight: 'Spotlight', grade: 'Colour', crop: 'Crop' }
 
 /**
- * Riquadro di trasformazione sull'anteprima: trascinare l'immagine la sposta,
- * trascinare un angolo la ridimensiona. Scrive negli stessi campi del pannello
- * proprieta' (transform.x, transform.y, transform.scale).
+ * Gli elementi del video presi con le mani, sul monitor.
  *
- * Con i parametri animati il riquadro mostra il valore alla testina ma non si
- * trascina: modificarlo qui cancellerebbe l'animazione.
+ * Un clic sceglie cio' che sta sotto il puntatore, trascinare lo sposta, gli
+ * angoli lo ingrandiscono, il pomello in alto lo gira, il doppio clic riscrive
+ * un testo. Le aree degli effetti (sfocatura, contorno, luce, finestra colore)
+ * si tirano allo stesso modo.
+ *
+ * Mentre si trascina il valore e' una bozza che il monitor mostra subito
+ * (`onBozza`); al progetto va una modifica sola, al rilascio: un gesto, un Ctrl+Z.
  */
-export default function Gizmo({ project, clip, imgRef, playhead, run, setError }) {
-  const [box, setBox] = useState(null)
-  const [drag, setDrag] = useState(null)
+export default function Gizmo({
+  project, scelta, setScelta, playhead, k, tela, htmlRett, run, setError, onBozza, onApri,
+}) {
+  const box = useRef(null)
+  const gesto = useRef(null)
+  const [vivo, setVivo] = useState(null)        // {guide, testo, area} durante il gesto
+  const [sotto, setSotto] = useState(null)      // clip sotto il puntatore
+  const [scrive, setScrive] = useState(null)    // {id, testo}: testo che si riscrive sul posto
+  const scrittura = useRef(null)
+  const [testi, setTesti] = useState({})
+  const canvas = misure(project)
+  const media = Object.fromEntries((project?.media || []).map((m) => [m.id, m]))
 
-  const tr = clip?.transform || {}
-  const clipTime = clip ? Math.max(0, playhead - clip.start) : 0
-  const animated = isKf(tr.x) || isKf(tr.y) || isKf(tr.scale)
-  const visible = clip && clip.enabled !== false &&
-    playhead >= clip.start - 1e-6 && playhead <= clip.end + 1e-6
-
-  // il riquadro segue la dimensione a schermo dell'anteprima
-  useEffect(() => {
-    const update = () => {
-      const img = imgRef.current
-      const host = img?.parentElement
-      if (!img || !host || !img.clientWidth) { setBox(null); return }
-      const hr = host.getBoundingClientRect()
-      const ir = img.getBoundingClientRect()
-      setBox({ left: ir.left - hr.left, top: ir.top - hr.top, w: ir.width, h: ir.height })
-    }
-    update()
-    const ro = new ResizeObserver(update)
-    if (imgRef.current) ro.observe(imgRef.current)
-    window.addEventListener('resize', update)
-    const id = setInterval(update, 500)   // l'immagine cambia quando si sposta la testina
-    return () => { ro.disconnect(); window.removeEventListener('resize', update); clearInterval(id) }
-  }, [imgRef, clip?.id])
-
-  // Tutto quello che segue sta *prima* di qualsiasi uscita anticipata: sotto
-  // c'e' ancora un useEffect, e gli hook vanno chiamati sempre nello stesso
-  // ordine. Con il return in mezzo, il primo clip che passava sotto la testina
-  // faceva comparire il riquadro, cambiava il numero di hook fra due render e
-  // React buttava via tutto l'albero: schermo nero, editor sparito.
-  const [cw, ch] = (project?.settings?.resolution || '1920x1080').split('x').map(Number)
-  const canvas = { width: cw, height: ch }
-  const media = (project?.media || []).find((m) => m.id === clip?.media)
-  const [nw, nh] = clip?.fit === 'none' && media?.resolution
-    ? media.resolution.split('x').map(Number)
-    : [cw, ch]
-  const native = { width: nw, height: nh }
-
-  const scale = sampleKf(tr.scale ?? 1, clipTime) || 1
-  const x = sampleKf(tr.x ?? 0, clipTime)
-  const y = sampleKf(tr.y ?? 0, clipTime)
-  const k = box ? box.w / cw : 1
-
-  const start = (e, mode) => {
-    if (animated) return
-    e.preventDefault()
-    e.stopPropagation()
-    setDrag({ mode, sx: e.clientX, sy: e.clientY, x, y, scale })
-  }
-
-  useEffect(() => {
-    if (!drag) return
-    const onMove = (e) => {
-      const dx = (e.clientX - drag.sx) / k
-      const dy = (e.clientY - drag.sy) / k
-      if (drag.mode === 'move') {
-        setDrag((d) => ({ ...d, nx: drag.x + dx, ny: drag.y + dy }))
-      } else {
-        const base = Math.max(native.width, 1) / 2
-        const sign = drag.mode.includes('l') ? -1 : 1
-        setDrag((d) => ({ ...d, ns: Math.max(0.02, drag.scale + (sign * dx) / base) }))
+  // quanto e' grande un testo lo sa solo il browser: si misura cio' che ha disegnato
+  // (offset*, che ignora la trasformazione), dopo ogni giro
+  useLayoutEffect(() => {
+    const nuovi = {}
+    for (const el of tela.current?.querySelectorAll('.livetext[data-livello]') || []) {
+      const s = el.firstElementChild
+      if (!s?.offsetWidth) continue
+      nuovi[el.dataset.livello] = {
+        x: (s.offsetLeft + s.offsetWidth / 2) / k - canvas.w / 2,
+        y: (s.offsetTop + s.offsetHeight / 2) / k - canvas.h / 2,
+        w: s.offsetWidth / k, h: s.offsetHeight / k,
       }
     }
-    const onUp = () => {
-      setDrag((d) => {
-        if (!d) return null
-        const patch = d.mode === 'move'
-          ? (d.nx === undefined ? null : { x: round(d.nx), y: round(d.ny) })
-          : (d.ns === undefined ? null : { scale: round(d.ns) })
-        if (patch) run('set_transform', { clip_id: clip.id, ...patch }).catch((e) => setError(e.message))
-        return null
-      })
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp, { once: true })
-    return () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-  }, [drag?.mode, k, clip?.id, run, setError])
-
-  if (!visible || !box || !project) return null
-
-  // durante il trascinamento il riquadro segue il mouse, senza attendere il server
-  const liveS = drag?.ns ?? scale
-  const rect = transformBox({
-    box, canvas, native,
-    x: drag?.nx ?? x, y: drag?.ny ?? y, scale: liveS,
+    if (JSON.stringify(nuovi) !== JSON.stringify(testi)) setTesti(nuovi)
   })
 
+  const rettDi = (c) => {
+    if (c.type === 'text') {
+      const corpo = c.text?.font_size || 64
+      return testi[c.id] || { x: 0, y: 0, w: Math.max(40, (c.text?.text || '').length * corpo * 0.55), h: corpo * 1.3 }
+    }
+    // la grafica html misura quanto il quadro ma ne disegna un pezzo: lo dice la pagina
+    if (c.type === 'html') return htmlRett[c.id] || { x: 0, y: 0, w: canvas.w, h: canvas.h }
+    return c.type === 'media' ? rettMedia(c, media[c.media], canvas) : { x: 0, y: 0, w: canvas.w, h: canvas.h }
+  }
+  const elementi = inQuadro(project, playhead).map(({ clip, track }) => {
+    const t = Math.max(0, playhead - clip.start)
+    const tr = trasformaA(clip, t)
+    const rett = rettDi(clip)
+    return { clip, track, t, tr, rett, f: forma(rett, tr), vuoto: clip.type === 'html' && !htmlRett[clip.id] }
+  })
+  const el = elementi.find((e) => e.clip.id === scelta)
+  const aree = el ? areeDi(el.clip, el.t) : []
+
+  const punto = (e) => {
+    const r = box.current.getBoundingClientRect()
+    return { x: ((e.clientX - r.left) / r.width - 0.5) * canvas.w, y: ((e.clientY - r.top) / r.height - 0.5) * canvas.h }
+  }
+  /** L'elemento sotto il punto; con Alt quello dietro a chi e' gia' scelto. */
+  const colpito = (p, dietro) => {
+    const l = elementi.filter((e) => !e.vuoto && dentro(p, e.f, 4 / k)).reverse()
+    if (!dietro) return l[0]
+    return l[(l.findIndex((e) => e.clip.id === scelta) + 1) % l.length]
+  }
+
+  /** Fine del gesto o Esc: la bozza cade quando il documento l'ha raggiunta. */
+  const chiudi = (salva) => {
+    const g = gesto.current
+    gesto.current = null
+    setVivo(null)
+    if (!g) return
+    const op = salva && g.mosso ? g.op : null
+    if (!op) { onBozza(null); return }
+    run(...op).catch((e) => setError(e.message)).finally(() => { if (!gesto.current) onBozza(null) })
+  }
+  const chiudiRef = useRef(chiudi)
+  chiudiRef.current = chiudi
+
+  const muovi = (e) => {
+    const g = gesto.current
+    if (!g) return
+    if (!g.mosso && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 3) return
+    g.mosso = true
+    const p = punto(e)
+    const { clip, t, tr, rett, f } = g.el
+    const id = clip.id
+
+    if (g.area) {
+      const a = versoLocale(g.p, tr), b = versoLocale(p, tr)
+      const n = tiraArea(g.area, g.modo, b.x - a.x, b.y - a.y, canvas)
+      const cambiati = {}
+      for (const c of g.modo === 'move' ? ['x', 'y'] : ['x', 'y', 'w', 'h']) {
+        cambiati[c] = conChiave(g.area.params[c], t, n[c])
+      }
+      g.op = ['update_effect', { clip_id: id, index: g.area.i, params: cambiati }]
+      setVivo({ area: { ...g.area, ...n }, testo: `${n.w} × ${n.h}` })
+      return
+    }
+
+    let nuovo, guide = null, testo
+    if (g.modo === 'move') {
+      let dx = p.x - g.p.x, dy = p.y - g.p.y
+      if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0 }
+      // Ctrl lascia libero il movimento, senza calamita
+      if (!e.ctrlKey && !e.metaKey) {
+        const c = calamita({ ...f, cx: f.cx + dx, cy: f.cy + dy }, canvas, 7 / k)
+        if (!e.shiftKey || dx) { dx += c.dx } else c.guide.x = null
+        if (!e.shiftKey || dy) { dy += c.dy } else c.guide.y = null
+        guide = c.guide
+      }
+      nuovo = { x: tr.x + dx, y: tr.y + dy }
+      testo = `${Math.round(nuovo.x)}, ${Math.round(nuovo.y)}`
+    } else if (g.modo === 'gira') {
+      const ang = (q) => Math.atan2(q.y - f.cy, q.x - f.cx) * 180 / Math.PI
+      let r = tr.rotation + ang(p) - ang(g.p)
+      r = ((r + 180) % 360 + 360) % 360 - 180
+      if (e.shiftKey) r = Math.round(r / 15) * 15
+      else if (Math.abs(r - Math.round(r / 90) * 90) < 2) r = Math.round(r / 90) * 90
+      nuovo = attornoAlCentro(rett, tr, { rotation: r })
+      testo = `${Math.round(r)}°`
+    } else {
+      const c = clip.type === 'text' ? forma({ ...ancoraTesto(clip, canvas), w: 0, h: 0 }, tr) : f
+      const d = (q) => Math.hypot(q.x - c.cx, q.y - c.cy)
+      const rapporto = Math.max(0.02, d(p) / Math.max(1, d(g.p)))
+      if (clip.type === 'text') {
+        const stile = testoScalato(clip.text || {}, rapporto)
+        g.op = ['set_text', { clip_id: id, ...stile }]
+        onBozza({ id, text: stile })
+        setVivo({ testo: `${stile.font_size} px` })
+        return
+      }
+      nuovo = attornoAlCentro(rett, tr, { scale: Math.max(0.02, Math.min(20, tr.scale * rapporto)) })
+      testo = `${Math.round(nuovo.scale * 100)}%`
+    }
+    const patch = {}
+    for (const [c, v] of Object.entries(nuovo)) {
+      if (Math.abs(v - tr[c]) > 1e-6) patch[c] = conChiave(clip.transform?.[c], t, tondo(v))
+    }
+    g.op = Object.keys(patch).length ? ['set_transform', { clip_id: id, ...patch }] : null
+    onBozza({ id, transform: patch })
+    setVivo({ guide, testo })
+  }
+  const muoviRef = useRef(muovi)
+  muoviRef.current = muovi
+
+  useEffect(() => {
+    const su = () => chiudiRef.current(true)
+    const via = () => chiudiRef.current(false)
+    const mv = (e) => muoviRef.current(e)
+    // in cattura: durante un gesto Esc annulla il gesto, non la selezione
+    const esc = (e) => {
+      if (e.key !== 'Escape' || !gesto.current) return
+      e.preventDefault(); e.stopPropagation(); via()
+    }
+    window.addEventListener('pointermove', mv)
+    window.addEventListener('pointerup', su)
+    window.addEventListener('pointercancel', via)
+    window.addEventListener('keydown', esc, true)
+    return () => {
+      window.removeEventListener('pointermove', mv)
+      window.removeEventListener('pointerup', su)
+      window.removeEventListener('pointercancel', via)
+      window.removeEventListener('keydown', esc, true)
+    }
+  }, [])
+
+  const giu = (e) => {
+    if (e.button || e.target.closest('textarea')) return
+    e.preventDefault()
+    document.activeElement?.blur?.()     // i tasti tornano alla timeline
+    const p = punto(e)
+    const parte = (elem, modo, area) => {
+      if (elem.track.locked) return
+      gesto.current = { modo, el: elem, area, p, sx: e.clientX, sy: e.clientY, mosso: false, op: null }
+    }
+    const { modo, area } = e.target.dataset
+    // il corpo del riquadro non decide: sopra una ripresa scelta puo' esserci un titolo
+    if (modo && el && !(modo === 'move' && area == null)) { parte(el, modo, area != null ? aree.find((a) => a.i === +area) : undefined); return }
+    const c = colpito(p, e.altKey)
+    if (!c) { setScelta(null); return }
+    if (c.clip.id !== scelta) setScelta(c.clip.id)
+    // lo sfondo prima si sceglie e poi si muove: un clic a vuoto non lo sposta
+    if (c.clip.id === scelta || !pieno(c.f, canvas)) parte(c, 'move')
+  }
+
+  const stile = (f) => ({
+    left: `${50 + (f.cx / canvas.w) * 100}%`, top: `${50 + (f.cy / canvas.h) * 100}%`,
+    width: f.w * k, height: f.h * k, transform: `translate(-50%, -50%) rotate(${f.rot}deg)`,
+  })
+  const altro = !gesto.current && sotto && sotto !== scelta ? elementi.find((e) => e.clip.id === sotto) : null
+  const bloccato = el?.track.locked
+  const riscrivi = (v) => { scrittura.current = v; setScrive(v) }
+  const finisciTesto = (salva) => {
+    const s = scrittura.current
+    scrittura.current = null       // la conferma da tastiera e il fuoco perso arrivano insieme: vale la prima
+    if (!s) return
+    setScrive(null)
+    // il confronto e' con il testo di partenza: il progetto qui mostra gia' la bozza
+    if (!salva || s.testo === s.prima || !s.testo.trim()) { onBozza(null); return }
+    run('set_text', { clip_id: s.id, text: s.testo }).catch((e) => setError(e.message)).finally(() => onBozza(null))
+  }
+
   return (
-    <div
-      className={`gizmo ${animated ? 'locked' : ''}`}
-      style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
-      onPointerDown={(e) => start(e, 'move')}
-      title={animated ? 'Animated parameter: edit it from the keyframes' : 'Drag to move'}
-    >
-      {!animated && ['tl', 'tr', 'bl', 'br'].map((c) => (
-        <div key={c} className={`gh ${c}`} onPointerDown={(e) => start(e, c)} />
-      ))}
-      <div className="gsize">{Math.round(liveS * 100)}%</div>
+    <div className="gizmo" ref={box} onPointerDown={giu}
+      onPointerMove={(e) => { if (!gesto.current) setSotto(colpito(punto(e))?.clip.id ?? null) }}
+      onPointerLeave={() => setSotto(null)}
+      onDoubleClick={(e) => {
+        const c = colpito(punto(e))
+        if (!c || c.track.locked) return
+        if (c.clip.type === 'text') riscrivi({ id: c.clip.id, testo: c.clip.text?.text || '', prima: c.clip.text?.text || '' })
+        else onApri?.(c.clip.id)
+      }}>
+      {altro && <div className="g-sotto" style={stile(altro.f)}><span>{altro.clip.name || altro.clip.type}</span></div>}
+      {vivo?.guide?.x != null && <i className="g-guida v" style={{ left: `${50 + (vivo.guide.x / canvas.w) * 100}%` }} />}
+      {vivo?.guide?.y != null && <i className="g-guida o" style={{ top: `${50 + (vivo.guide.y / canvas.h) * 100}%` }} />}
+
+      {el && (
+        <div className={`g-box ${bloccato ? 'bloccato' : ''} ${el.f.h * k < 110 ? 'basso' : ''}`} style={stile(el.f)} data-modo="move"
+          title={bloccato ? 'The track is locked' : undefined}>
+          {bloccato ? <span className="g-misura"><Icon name="lucchetto" size={11} /></span> : <>
+            <b className="g-asta" /><b className="g-gira" data-modo="gira" title="Rotate (Shift: steps of 15°)" />
+            {ANGOLI.map((c) => <b key={c} className={`g-angolo ${c}`} data-modo={c} title="Resize" />)}
+          </>}
+          {vivo?.testo && !vivo.area && <span className="g-misura" style={{ transform: `rotate(${-el.f.rot}deg)` }}>{vivo.testo}</span>}
+        </div>
+      )}
+
+      {el && !bloccato && aree.map((a) => {
+        const ora = vivo?.area?.i === a.i ? vivo.area : a
+        return (
+          <div key={a.i} className={`g-area ${a.tonda ? 'tonda' : ''}`} style={stile(forma(rettArea(ora, canvas), el.tr))}
+            data-modo="move" data-area={a.i} title="Drag the area, or its corners">
+            <span className="g-nome">{NOMI_AREA[a.type] || a.type}{vivo?.area?.i === a.i ? ` · ${vivo.testo}` : ''}</span>
+            {ANGOLI.map((c) => <b key={c} className={`g-angolo ${c}`} data-modo={c} data-area={a.i} title="Resize the area" />)}
+          </div>
+        )
+      })}
+
+      {scrive && el?.clip.id === scrive.id && (
+        <textarea className="g-testo" autoFocus aria-label="text on the picture" value={scrive.testo}
+          style={{ left: `${50 + (el.f.cx / canvas.w) * 100}%`, top: `${50 + (el.f.cy / canvas.h) * 100}%`,
+            width: Math.max(160, el.f.w * k + 24), height: Math.max(44, el.f.h * k + 16),
+            fontSize: Math.max(12, Math.min(72, (el.clip.text?.font_size || 64) * el.tr.scale * k)),
+            textAlign: el.clip.text?.align || 'center' }}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => { riscrivi({ ...scrive, testo: e.target.value }); onBozza({ id: scrive.id, text: { text: e.target.value } }) }}
+          onBlur={() => finisciTesto(true)}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Escape') finisciTesto(false)
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) finisciTesto(true)
+          }} />
+      )}
     </div>
   )
 }
-
-const round = (v) => Math.round(v * 100) / 100

@@ -78,8 +78,10 @@ function fedele(clip) {
 
 export default function LivePlayer({
   project, playhead, seek, playing, setPlaying, onApprossimato, esatto = null,
-  velocita = 1, ciclo = null,
+  velocita = 1, ciclo = null, zoom = 1, sopra = null,
 }) {
+  const tela = useRef(null)
+  const [htmlRett, setHtmlRett] = useState({})   // dove disegna ogni grafica html, in pixel di progetto
   const hostRef = useRef(null)
   const elementi = useRef(new Map())     // clip id -> elemento multimediale
   const [attivi, setAttivi] = useState([])   // clip da tenere nel DOM
@@ -113,14 +115,14 @@ export default function LivePlayer({
       if (!el || !el.clientWidth) return
       const w = el.clientWidth
       const h = el.clientHeight
-      const scala = Math.min(w / pw, h / ph)
+      const scala = Math.min(w / pw, h / ph) * zoom
       setBox({ w: pw * scala, h: ph * scala, k: scala })
     }
     misura()
     const ro = new ResizeObserver(misura)
     if (hostRef.current) ro.observe(hostRef.current)
     return () => ro.disconnect()
-  }, [pw, ph])
+  }, [pw, ph, zoom])
 
   // Il solo vince su tutto il resto, esattamente come in Project.live_tracks:
   // se una traccia video e' in solo le altre non si disegnano, se una traccia
@@ -248,7 +250,7 @@ export default function LivePlayer({
           const tl = Math.max(0, Math.min(clip.duration, tLocale))
           if (fr?.contentWindow && inviati.current.get(clip.id) !== tl) {
             inviati.current.set(clip.id, tl)
-            fr.contentWindow.postMessage({ vedit: 'seek', t: tl }, '*')
+            fr.contentWindow.postMessage({ vedit: 'seek', t: tl, misura: !playing }, '*')
           }
         }
 
@@ -336,16 +338,22 @@ export default function LivePlayer({
   useEffect(() => {
     const ascolta = (ev) => {
       const d = ev.data
-      if (!d || (d.vedit !== 'ready' && d.vedit !== 'reload')) return
+      if (!d || !['ready', 'reload', 'misura'].includes(d.vedit)) return
       for (const [id, fr] of frames.current) {
         if (fr.contentWindow !== ev.source) continue
+        if (d.vedit === 'misura') {
+          const r = d.r && d.r.every(Number.isFinite)
+            ? { x: d.r[0] + d.r[2] / 2 - pw / 2, y: d.r[1] + d.r[3] / 2 - ph / 2, w: d.r[2], h: d.r[3] } : null
+          setHtmlRett((o) => (JSON.stringify(o[id] ?? null) === JSON.stringify(r) ? o : { ...o, [id]: r }))
+          continue
+        }
         inviati.current.delete(id)
         if (d.vedit === 'reload') setRicariche((r) => ({ ...r, [id]: (r[id] || 0) + 1 }))
       }
     }
     window.addEventListener('message', ascolta)
     return () => window.removeEventListener('message', ascolta)
-  }, [])
+  }, [pw, ph])
 
   const media = Object.fromEntries((project?.media || []).map((m) => [m.id, m]))
   // `attivi` cambia solo quando cambia l'insieme delle clip visibili: le clip
@@ -362,7 +370,7 @@ export default function LivePlayer({
   return (
     <div className="live" ref={hostRef}>
       {box && (
-        <div className="livecanvas" style={{ width: box.w, height: box.h }}>
+        <div className="livecanvas" ref={tela} style={{ width: box.w, height: box.h }}>
           {attivi.map(({ clip: vecchia, track }) => {
             const clip = fresche.get(vecchia.id) || vecchia
             const m = clip.media ? media[clip.media] : null
@@ -393,12 +401,12 @@ export default function LivePlayer({
             }
             if (m?.kind === 'image') {
               return <img key={chiave} ref={registra(chiave)} className="livelayer"
-                src={api.streamUrl(clip.media, m)} alt="" style={{ objectFit: fitCss(clip.fit) }} />
+                src={api.streamUrl(clip.media, m)} alt="" style={{ objectFit: fitCss(clip.fit), ...nativo(clip, m, box) }} />
             }
             return (
               <video key={chiave} ref={registra(chiave)} className="livelayer"
                 src={api.streamUrl(clip.media, m)} preload="auto" playsInline
-                style={{ objectFit: fitCss(clip.fit) }} />
+                style={{ objectFit: fitCss(clip.fit), ...nativo(clip, m, box) }} />
             )
           })}
           {/* da fermi, dove il CSS non basta: il fotogramma vero di ffmpeg sopra
@@ -406,13 +414,23 @@ export default function LivePlayer({
           {esatto && <img className="livelayer liveesatto" src={esatto} alt="" />}
         </div>
       )}
+      {/* fuori dal canvas, che taglia: le maniglie stanno anche oltre il bordo */}
+      {box && sopra && (
+        <div className="livesopra" style={{ width: box.w, height: box.h }}>{sopra({ k: box.k, tela, htmlRett })}</div>
+      )}
     </div>
   )
 }
 
 /** fit del progetto -> object-fit del CSS: stessi nomi, stesso significato. */
-const fitCss = (fit) => (fit === 'cover' ? 'cover' : fit === 'stretch' ? 'fill'
-  : fit === 'none' ? 'none' : 'contain')
+const fitCss = (fit) => (fit === 'cover' ? 'cover' : ['stretch', 'none'].includes(fit) ? 'fill' : 'contain')
+
+/** fit none: la misura e' quella della sorgente in pixel di progetto, non del proxy a schermo. */
+const nativo = (clip, m, box) => {
+  if (clip.fit !== 'none' || !m?.resolution) return null
+  const [w, h] = m.resolution.split('x').map((n) => n * box.k)
+  return { inset: 'auto', width: w, height: h, left: (box.w - w) / 2, top: (box.h - h) / 2 }
+}
 
 /** Le dissolvenze valgono anche sull'audio, come nel render. */
 function opacitaAudio(clip, tLocale) {
@@ -426,7 +444,9 @@ function opacitaAudio(clip, tLocale) {
 const Testo = ({ clip, k, ref2 }) => {
   const t = clip.text || {}
   return (
-    <div ref={ref2} className="livelayer livetext">
+    // stessi margini del render (graph._drawtext): 6% dal bordo a cui e' allineato
+    <div ref={ref2} className="livelayer livetext" data-livello={clip.id}
+      style={{ justifyItems: { left: 'start', right: 'end' }[t.align] || 'center', padding: '0 6%' }}>
       <span style={{
         fontSize: (t.font_size || 64) * k,
         color: t.color || 'white',
@@ -434,6 +454,8 @@ const Testo = ({ clip, k, ref2 }) => {
         WebkitTextStroke: t.border_width ? `${t.border_width * k}px ${t.border_color || 'black'}` : undefined,
         background: t.box ? `rgba(0,0,0,${t.box_opacity ?? 0.5})` : undefined,
         padding: t.box ? (t.box_padding ?? 20) * k : undefined,
+        margin: t.box ? -(t.box_padding ?? 20) * k : undefined,
+        whiteSpace: 'pre',      // il render non va a capo da solo: l'anteprima nemmeno
       }}>{t.text}</span>
     </div>
   )

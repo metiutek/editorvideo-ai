@@ -324,18 +324,26 @@ quando ti servono (vedi [Timeline e tracce](#4-timeline-e-tracce-in-basso)).
 ├───────────────┬──────────────────────────────────┬───────────────────┤
 │ Media         │  Program / Source                │ Inspector         │
 │ Effects       │  ┌────────────────────────────┐  │ Assistant         │
-│ Web           │  │        monitor             │  │ Scopes            │
+│ Markers, Web  │  │        monitor             │  │ Scopes            │
 │               │  └────────────────────────────┘  │ Mixer             │
 │  (tabs)       │  00:00:01:06   |< < ▶ > >|       │ Cover   (tabs)    │
 │               ├──────────────────────────────────┤                   │
 │               │  tools · snapping · zoom         │                   │
 │               │  timeline: V3 V2 V1 A1 …         │                   │
 ├───────────────┴──────────────────────────────────┴───────────────────┤
+│        Edit  ·  Video  ·  Titles  ·  Color  ·  Audio  ·  Deliver     │
+├──────────────────────────────────────────────────────────────────────┤
 │ 1920 × 1080 (16:9) · 30 fps · 48 kHz · clips and tracks              │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
 Ogni comando sta nella **barra dei menu**, con la scorciatoia accanto. Le zone si ridimensionano trascinando i divisori tra loro; le misure restano salvate.
+
+**Pagine.** La barra in fondo cambia pagina, ognuna con solo ciò che serve a quel lavoro: *Edit*
+(tutto), *Video* (effetti d'immagine, transizioni, posizione, velocità), *Titles* (testi e grafiche),
+*Color* (ruote, curve, scope e look, per la clip sotto la testina), *Audio* (mixer, effetti audio, voce,
+solo le tracce che suonano) e *Deliver* (export e copertina). `Alt+1` … `Alt+6`, o il menu View. Ogni
+pagina ricorda le sue schede; **All tracks** sopra la timeline riporta le tracce nascoste.
 
 ### 1. Media (pannello sinistro, scheda *media*)
 
@@ -377,8 +385,12 @@ Due schede: **programma** (la timeline) e **sorgente** (un media da solo).
   risultato finale, effetti compresi.
 - **▶** riproduce segmenti da 12s preparando il successivo in sottofondo. Il primo segmento
   va atteso; *View → Build proxies* rende tutto molto più rapido.
-- Con una clip selezionata compare il **riquadro di trasformazione**: trascina l'immagine per
-  spostarla, gli angoli per ridimensionarla.
+- **Tutto ciò che si vede si prende**: clic su un titolo, una grafica, un'immagine o una ripresa per
+  selezionarla, trascina per spostarla, gli angoli per ridimensionarla, il pomello in alto per ruotarla;
+  doppio clic su un titolo per riscriverlo lì. `Shift` tiene dritto, `Ctrl` ignora le guide, `Alt`
+  prende quello dietro.
+- **Highlight**: disegna un riquadro su qualcosa *dentro* la ripresa e scegli contorno, riflettore,
+  sfocatura, mosaico, copertura o colore solo lì.
 - Nel monitor *sorgente*: `[` e `]` segnano attacco e stacco, poi **inserisci** mette solo
   quel pezzo alla testina — o lo trascini sulla traccia che vuoi.
 
@@ -408,6 +420,8 @@ Sulle clip:
 - **trascina** per spostarle, anche **da una traccia all'altra**;
 - **trascina i bordi** per tagliarle;
 - aggancio automatico ai bordi delle altre clip e alla testina;
+- i **marker** (`M`) sono bandierine con nota, colore e durata: si trascinano, doppio clic per
+  modificarli, oppure dalla scheda *Markers* a sinistra;
 - le clip video mostrano i fotogrammi, quelle audio la forma d'onda.
 
 Nella barra sopra la timeline ci sono due cursori: **Zoom** (scala dei tempi) e **Tracks**
@@ -533,7 +547,8 @@ Con `?` nell'editor si apre l'elenco completo, con la ricerca. Su Mac `Ctrl` è 
 | `Ctrl+L` / `Shift+E` | collega o scollega video e audio / accende o spegne le clip |
 | `T` / `Shift+D` | titolo alla testina / dissolvenza |
 | `I` `O` / `Alt+X` | segna attacco e stacco / li toglie; `Shift+Canc` senza selezione toglie il tratto |
-| `M` / `Shift+M` | marker alla testina / marker successivo |
+| `M` / `Shift+M` | marker alla testina (di nuovo lì sopra: la sua nota) / marker successivo |
+| `Alt+1` … `Alt+6` | pagine: Edit, Video, Titles, Color, Audio, Deliver |
 | `+` `-` / `Shift+Z` | zoom della timeline / tutto a vista |
 | `N` | aggancio acceso / spento |
 | `Ctrl+Z` / `Ctrl+Y` | annulla / ripeti |

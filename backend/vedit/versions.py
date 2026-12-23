@@ -12,11 +12,21 @@ Due mancanze che si pagano quando il lavoro dura piu' di una sessione:
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from .model import Marker
 
 KINDS = ("nota", "da_fare", "problema", "approvato")
+
+# il colore con cui nasce un marker del suo tipo; poi si cambia a mano (set_marker)
+COLORI = {"nota": "#FFC107", "da_fare": "#4F9CF0", "problema": "#E5534B", "approvato": "#57AB5A"}
+
+
+def colore(valore: str) -> str:
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(valore)):
+        raise ValueError(f"marker colour {valore!r}: use #rrggbb")
+    return str(valore)
 
 
 # --------------------------------------------------------------------------
@@ -25,15 +35,16 @@ KINDS = ("nota", "da_fare", "problema", "approvato")
 
 
 def add_marker(store, t: float, note: str = "", kind: str = "nota",
-               duration: float = 0.0) -> dict:
+               duration: float = 0.0, color: str | None = None) -> dict:
     """Ancora una nota a un istante (o a una regione, con duration > 0)."""
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}; choose from {list(KINDS)}")
     if t < 0:
         raise ValueError("time cannot be negative")
+    tinta = colore(color) if color else COLORI[kind]
     store._touch()
     m = Marker(t=round(float(t), 3), duration=round(max(0.0, duration), 3),
-               note=note.strip(), kind=kind)
+               note=note.strip(), kind=kind, color=tinta)
     store.project.markers.append(m)
     store.project.markers.sort(key=lambda x: x.t)
     store._done()
@@ -66,7 +77,7 @@ def remove_marker(store, marker_id: str) -> dict:
 
 
 def _view(m: Marker) -> dict:
-    out = {"id": m.id, "t": m.t, "kind": m.kind, "note": m.note}
+    out = {"id": m.id, "t": m.t, "kind": m.kind, "note": m.note, "color": m.color}
     if m.duration:
         out["duration"] = m.duration
     return out

@@ -4,6 +4,22 @@ Le voci più recenti stanno in cima.
 
 ## Non rilasciato
 
+### Le mani sul monitor, i marker, le pagine
+
+- **Tutto cio' che si vede si prende col mouse**: un clic sul monitor seleziona titoli, grafiche, riprese
+  e immagini; si trascinano, si ridimensionano dagli angoli, si ruotano dal pomello, con le guide su
+  centro e margini. Doppio clic su un titolo e si riscrive li'. Prima il riquadro c'era solo nella
+  modalita' "Exact" e con una clip gia' selezionata.
+- **Highlight**: si disegna un riquadro su qualcosa dentro la ripresa e si sceglie cosa farne: contorno,
+  riflettore, sfocatura, mosaico, copertura, colore solo li'. L'area resta da tirare sul monitor.
+- **Marker visibili**: bandierine colorate con la nota sul righello e una riga lungo la timeline; si
+  trascinano, hanno colore e durata, e un elenco nella scheda *Markers*. `M` su un marker ne apre la
+  nota. `marker` (MCP) accetta `color`.
+- **Pagine** in fondo alla finestra: *Edit* (tutto), *Video*, *Titles*, *Color*, *Audio*, *Deliver*,
+  ognuna solo con gli strumenti e le tracce di quel lavoro (`Alt+1` … `Alt+6`).
+- Il testo dell'anteprima dal vivo usa lo stesso carattere del render: prima era piu' grosso del vero.
+- Il nome di un titolo in timeline segue il testo, finche' non lo si cambia a mano.
+
 ### Avvio piu' veloce
 
 - **Il browser si apre quando l'editor risponde**, non dopo un secondo fisso: su un computer lento

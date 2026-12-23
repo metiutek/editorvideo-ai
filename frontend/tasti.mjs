@@ -82,8 +82,7 @@ dom.window.Element.prototype.getBoundingClientRect = function () {
   return { left: 0, top: 0, right: 640, bottom: 360, width: 640, height: 360, x: 0, y: 0 }
 }
 globalThis.localStorage = {
-  // modalita' fedele: il riquadro di trasformazione vive solo li', ed e'
-  // esattamente il pezzo che questo file sorveglia
+  // modalita' fedele: il riquadro sul monitor deve esserci anche li' (mani.mjs prova la diretta)
   _d: { 'vedit.diretta': 'no' },
   getItem(k) { return this._d[k] ?? null }, setItem(k, v) { this._d[k] = String(v) },
 }

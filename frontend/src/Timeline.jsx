@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
 import useMediaAssets from './mediaAssets.js'
+import { corsie } from './pagine.js'
 import { clamp, fmt, isKf, timecode } from './util.js'
 
 // Larghezza della colonna con i nomi delle tracce. Deve restare uguale a
@@ -16,7 +17,7 @@ export default function Timeline({
   project, playhead, seek, pxPerSec, selected, setSelected, run, setError,
   onPreset, onEffect, onTransition, trackH = 72, ask, playing = false,
   selezione = [], setSelezione, setPxPerSec, aggancio = true, tratto = null,
-  onMenu, onMarker, comandi, tagliate = NESSUNA,
+  onMenu, onMarker, comandi, tagliate = NESSUNA, tracce = null,
 }) {
   const scrollRef = useRef(null)
   const scrubbing = useRef(false)   // testina trascinata a mano: niente inseguimento
@@ -55,10 +56,11 @@ export default function Timeline({
   // l'ultima della lista e' quella disegnata sopra tutte
   const lanes = useMemo(() => {
     if (!project) return []
-    const video = project.tracks.filter((t) => t.kind === 'video').reverse()
-    const audio = project.tracks.filter((t) => t.kind === 'audio')
+    const viste = corsie(project.tracks, tracce, project.media)
+    const video = viste.filter((t) => t.kind === 'video').reverse()
+    const audio = viste.filter((t) => t.kind === 'audio')
     return [...video, ...audio]
-  }, [project])
+  }, [project, tracce])
   const nVideo = lanes.filter((t) => t.kind === 'video').length
 
   /**
@@ -94,6 +96,33 @@ export default function Timeline({
     }
     return out
   }, [])
+
+  /** Un marker si trascina nel tempo; senza muoverlo, il clic porta la testina li'. */
+  const [spostaMk, setSpostaMk] = useState(null)
+  const prendiMarker = (e, m) => {
+    e.stopPropagation()
+    if (e.button) return
+    const x0 = e.clientX
+    let t = null
+    const mv = (ev) => {
+      if (t == null && Math.abs(ev.clientX - x0) < 3) return
+      t = Math.max(0, m.t + (ev.clientX - x0) / pxPerSec)
+      const vicina = [playheadRef.current, ...project.tracks.flatMap((x) => x.clips.flatMap((c) => [c.start, c.end]))]
+        .find((p) => aggancio && !ev.altKey && Math.abs(p - t) * pxPerSec < 7)
+      if (vicina != null) t = vicina
+      setSpostaMk({ id: m.id, t })
+    }
+    const su = () => {
+      window.removeEventListener('pointermove', mv)
+      window.removeEventListener('pointerup', su)
+      window.removeEventListener('pointercancel', su)
+      if (t == null) { seek(m.t); return }
+      run('set_marker', { marker_id: m.id, t: round(t) }).catch((er) => setError(er.message)).finally(() => setSpostaMk(null))
+    }
+    window.addEventListener('pointermove', mv)
+    window.addEventListener('pointerup', su)
+    window.addEventListener('pointercancel', su)
+  }
 
   const soloOn = useCallback(
     (kind) => project.tracks.some((t) => t.kind === kind && t.solo), [project])
@@ -744,17 +773,27 @@ export default function Timeline({
               <div className="tratto" style={{ left: HEAD + (tratto.a ?? 0) * pxPerSec,
                 width: Math.max(2, ((tratto.b ?? duration) - (tratto.a ?? 0)) * pxPerSec) }} />
             )}
-            {(project.markers || []).map((m) => (
-              <button key={m.id} className="marker" style={{ left: HEAD + m.t * pxPerSec, '--colore': m.color }}
-                title={`${m.note || 'marker'} · ${fmt(m.t)} (double-click: edit)`} aria-label={`marker ${m.note || fmt(m.t)}`}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => seek(m.t)} onDoubleClick={() => onMarker?.(m)}
-                onContextMenu={(e) => { e.preventDefault(); onMenu?.({ x: e.clientX, y: e.clientY, marker: m }) }} />
-            ))}
+            {(project.markers || []).map((m) => {
+              const t = spostaMk?.id === m.id ? spostaMk.t : m.t
+              return (
+                <button key={m.id} className={`marker ${m.duration > 0 ? 'lungo' : ''}`}
+                  style={{ left: HEAD + t * pxPerSec, '--colore': m.color, '--lungo': `${(m.duration || 0) * pxPerSec}px` }}
+                  title={`${m.note || 'Marker'} · ${fmt(t)}\nDrag: move · Double-click: note, colour, length`} aria-label={`marker ${m.note || fmt(m.t)}`}
+                  onPointerDown={(e) => prendiMarker(e, m)}
+                  onDoubleClick={() => onMarker?.(m)}
+                  onContextMenu={(e) => { e.preventDefault(); onMenu?.({ x: e.clientX, y: e.clientY, marker: m }) }}>
+                  <i />{m.note && <span>{m.note}</span>}
+                </button>
+              )
+            })}
           </div>
 
           {corpo}
 
+          {(project.markers || []).map((m) => (
+            <div key={m.id} className="marker-riga" style={{ '--colore': m.color,
+              left: HEAD + (spostaMk?.id === m.id ? spostaMk.t : m.t) * pxPerSec }} />
+          ))}
           {tratto && (
             <div className="tratto-corpo" style={{ left: HEAD + (tratto.a ?? 0) * pxPerSec,
               width: Math.max(2, ((tratto.b ?? duration) - (tratto.a ?? 0)) * pxPerSec) }} />

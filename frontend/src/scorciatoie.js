@@ -66,7 +66,7 @@ export const COMANDI = [
   { id: 'vai-in', gruppo: 'Range and markers', tasti: ['Shift+I'], cosa: 'go to the in point' },
   { id: 'vai-out', gruppo: 'Range and markers', tasti: ['Shift+O'], cosa: 'go to the out point' },
   { id: 'togli-tratto', gruppo: 'Range and markers', tasti: ['Alt+X'], cosa: 'clear in and out' },
-  { id: 'marker', gruppo: 'Range and markers', tasti: ['M'], cosa: 'marker at the playhead' },
+  { id: 'marker', gruppo: 'Range and markers', tasti: ['M'], cosa: 'marker at the playhead; again on it: write its note' },
   { id: 'marker+', gruppo: 'Range and markers', tasti: ['Shift+M'], cosa: 'next marker' },
   { id: 'marker-', gruppo: 'Range and markers', tasti: ['Alt+M'], cosa: 'previous marker' },
 
@@ -74,6 +74,13 @@ export const COMANDI = [
   { id: 'zoom-', gruppo: 'View', tasti: ['-'], cosa: 'zoom out' },
   { id: 'adatta', gruppo: 'View', tasti: ['Shift+Z'], cosa: 'fit the whole timeline' },
   { id: 'aggancio', gruppo: 'View', tasti: ['N'], cosa: 'snapping on / off (Alt while dragging: off)' },
+
+  { id: 'pagina-edit', gruppo: 'Pages', tasti: ['Alt+1'], cosa: 'Edit: everything' },
+  { id: 'pagina-video', gruppo: 'Pages', tasti: ['Alt+2'], cosa: 'Video' },
+  { id: 'pagina-titoli', gruppo: 'Pages', tasti: ['Alt+3'], cosa: 'Titles' },
+  { id: 'pagina-colore', gruppo: 'Pages', tasti: ['Alt+4'], cosa: 'Color' },
+  { id: 'pagina-audio', gruppo: 'Pages', tasti: ['Alt+5'], cosa: 'Audio' },
+  { id: 'pagina-consegna', gruppo: 'Pages', tasti: ['Alt+6'], cosa: 'Deliver' },
 
   { id: 'annulla', gruppo: 'Project', tasti: ['Ctrl+Z'], cosa: 'undo' },
   { id: 'ripeti', gruppo: 'Project', tasti: ['Ctrl+Y', 'Ctrl+Shift+Z'], cosa: 'redo' },
@@ -93,6 +100,11 @@ export const GESTI = [
   ['Shift + wheel', 'scroll sideways'],
   ['Drag an edge', 'trim (Shift: ripple, Ctrl: roll)'],
   ['Drag a clip', 'move (Ctrl: slip, Shift: slide, Esc: cancel)'],
+  ['Drag a marker', 'move it in time'],
+  ['On the monitor: click', 'select what is under the pointer (Alt: the one behind)'],
+  ['On the monitor: drag', 'move it (Shift: straight, Ctrl: no snapping)'],
+  ['On the monitor: corners, top knob', 'resize, rotate (Shift: steps of 15°)'],
+  ['On the monitor: double click', 'rewrite a title on the picture'],
 ]
 
 const DA_TASTO = new Map(COMANDI.flatMap((c) => c.tasti.map((t) => [t, c.id])))
@@ -108,6 +120,7 @@ export function combinazione(e) {
   if (k === ' ') k = 'Space'
   // con Alt su Mac, o con una tastiera non latina, ``key`` e' un altro segno:
   // la lettera si prende dalla posizione del tasto
+  if (e.altKey && /^Digit\d$/.test(e.code || '')) k = e.code[5]
   if ((e.altKey || mod) && !/^[a-z]$/i.test(k) && k.length === 1 && /^Key[A-Z]$/.test(e.code || '')) k = e.code[3]
   const lettera = /^[a-z]$/i.test(k)
   if (lettera) k = k.toUpperCase()

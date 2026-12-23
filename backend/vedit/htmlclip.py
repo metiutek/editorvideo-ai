@@ -158,10 +158,47 @@ OROLOGIO = r"""
   // i loro timer partirebbero gia' in ritardo. A load fatto si dice "ready" e
   // l'interfaccia rimanda il tempo della testina.
   let caricata = false;
+
+  /**
+   * Il rettangolo di cio' che si vede adesso, [x, y, w, h] o null. La pagina e'
+   * grande quanto il quadro ma una grafica ne occupa un angolo: serve al monitor
+   * per disegnarle intorno il riquadro da trascinare. Non tocca il render.
+   */
+  const misura = () => {
+    const W = innerWidth, H = innerHeight;
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    const prendi = (r) => {
+      const x0 = Math.max(0, r.left), y0 = Math.max(0, r.top);
+      const x1 = Math.min(W, r.right), y1 = Math.min(H, r.bottom);
+      if (x1 - x0 < 1 || y1 - y0 < 1) return;
+      a = Math.min(a, x0); b = Math.min(b, y0); c = Math.max(c, x1); d = Math.max(d, y1);
+    };
+    const giro = (el) => {
+      const s = getComputedStyle(el);
+      if (s.display === 'none' || +s.opacity < 0.02) return;
+      if (s.visibility !== 'hidden') {
+        const pieno = /^(IMG|VIDEO|CANVAS|svg)$/.test(el.tagName) || s.backgroundImage !== 'none'
+          || !/^rgba\(.*, 0\)$|^transparent$/.test(s.backgroundColor)
+          || (parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== 'none')
+          || (parseFloat(s.borderBottomWidth) > 0 && s.borderBottomStyle !== 'none');
+        if (pieno) prendi(el.getBoundingClientRect());
+        for (const n of el.childNodes) {
+          if (n.nodeType !== 3 || !n.data.trim()) continue;
+          const g = document.createRange(); g.selectNodeContents(n);
+          prendi(g.getBoundingClientRect());
+        }
+      }
+      if (el.tagName !== 'svg') for (const f of el.children) giro(f);
+    };
+    try { for (const f of document.body.children) giro(f); } catch (e) { return null; }
+    return c > a ? [a, b, c - a, d - b] : null;
+  };
+
   window.addEventListener('message', (ev) => {
     const d = ev.data;
     if (!caricata || !d || d.vedit !== 'seek') return;
-    if (seek(d.t) === 'reload') parent.postMessage({ vedit: 'reload' }, '*');
+    if (seek(d.t) === 'reload') { parent.postMessage({ vedit: 'reload' }, '*'); return; }
+    if (d.misura) parent.postMessage({ vedit: 'misura', r: misura() }, '*');
   });
   const pronto = () => {
     caricata = true;

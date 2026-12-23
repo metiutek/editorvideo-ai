@@ -96,6 +96,16 @@ export function Modal({ title, children, onClose, actions, narrow, wide }) {
   )
 }
 
+/** Lo stesso contenuto di una finestra, fermo in un pannello (pagina Deliver). */
+function InPagina({ children, actions }) {
+  return (
+    <div className="side esporta-pagina">
+      <div className="body">{children}</div>
+      <div className="foot">{actions}</div>
+    </div>
+  )
+}
+
 /** Conferma per le azioni che distruggono lavoro. */
 export function Confirm({ title, message, ok = 'confirm', danger, onOk, onClose }) {
   return (
@@ -406,7 +416,8 @@ const mancano = ({ percent, elapsed }) => {
   return s < 60 ? ` · about ${s}s left` : ` · about ${Math.round(s / 60)} min left`
 }
 
-export function RenderDialog({ project, path, job, onStart, onClose, onTimeline, onSottotitoli, onAnnulla, tratto }) {
+export function RenderDialog({ project, path, job, onStart, onClose, onTimeline, onSottotitoli, onAnnulla, tratto, inPagina = false }) {
+  const Cornice = inPagina ? InPagina : Modal
   const proposto = (codec) => {
     if (!path) return ''
     const base = path.replace(/\.json$/i, '')
@@ -432,13 +443,13 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
   const running = job && job.state === 'running'
 
   return (
-    <Modal title="Export" onClose={onClose}
+    <Cornice title="Export" onClose={onClose}
       actions={<>
         {running && onAnnulla && (
           <button className="danger" disabled={job.fermare} onClick={onAnnulla}>
             <Icon name="ferma" />{job.fermare ? 'Stopping…' : 'Stop the export'}</button>
         )}
-        <button onClick={onClose}>Close</button>
+        {!inPagina && <button onClick={onClose}>Close</button>}
         <button className="primary" title={trattoVuoto ? 'The range is empty: the end must come after the start' : undefined}
           disabled={!output.trim() || running || trattoVuoto}
           onClick={() => {
@@ -579,6 +590,6 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
           </div>
         </div>
       )}
-    </Modal>
+    </Cornice>
   )
 }

@@ -378,19 +378,27 @@ and the rest).
 ├───────────────┬──────────────────────────────────┬───────────────────┤
 │ Media         │  Program / Source                │ Inspector         │
 │ Effects       │  ┌────────────────────────────┐  │ Assistant         │
-│ Web           │  │        monitor             │  │ Scopes            │
+│ Markers, Web  │  │        monitor             │  │ Scopes            │
 │               │  └────────────────────────────┘  │ Mixer             │
 │  (tabs)       │  00:00:01:06   |< < ▶ > >|       │ Cover   (tabs)    │
 │               ├──────────────────────────────────┤                   │
 │               │  tools · snapping · zoom         │                   │
 │               │  timeline: V3 V2 V1 A1 …         │                   │
 ├───────────────┴──────────────────────────────────┴───────────────────┤
+│        Edit  ·  Video  ·  Titles  ·  Color  ·  Audio  ·  Deliver     │
+├──────────────────────────────────────────────────────────────────────┤
 │ 1920 × 1080 (16:9) · 30 fps · 48 kHz · clips and tracks              │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
 Every command is in the **menu bar**, with its shortcut next to it. Panels resize by dragging the
 dividers, and the sizes are remembered.
+
+**Pages.** The bar at the bottom switches between pages, each with only what that job needs: *Edit*
+(everything), *Video* (picture effects, transitions, position, speed), *Titles* (text and graphics),
+*Color* (wheels, curves, scopes, looks, for the clip under the playhead), *Audio* (mixer, audio effects,
+voiceover, only the tracks with sound) and *Deliver* (export and cover). `Alt+1` … `Alt+6`, or the View
+menu. Each page remembers its tabs; **All tracks** above the timeline brings back the hidden ones.
 
 **1. Media.** **Import** adds files *leaving them where they are*; **import folder** takes a whole
 folder with its subfolders (a camera card, a shoot of hundreds of files). Dragging files from the
@@ -410,8 +418,11 @@ will land. A look is only a chain of effects: one Ctrl+Z undoes it and every par
 **3. Monitor and preview.** Two tabs: *Program* (the timeline) and *Source* (one media alone).
 When paused, the preview is the frame **rendered by ffmpeg**, so it is identical to the final
 result, effects included. ▶ plays 12-second segments while preparing the next one in the
-background; *View → Build proxies* makes everything much faster. With a clip selected
-you get the transform box: drag the image to move it, the corners to scale it. In the *source*
+background; *View → Build proxies* makes everything much faster. **Everything you see can be
+grabbed**: click a title, a graphic, a picture or a shot to select it, drag to move it, pull the corners
+to resize, the top knob to rotate; double-click a title to rewrite it in place. `Shift` keeps the move
+straight, `Ctrl` ignores the guides, `Alt` picks what is behind. **Highlight** lets you draw a box around
+something *inside* the footage and outline, spotlight, blur, pixelate, cover or grade just that. In the *source*
 monitor, `[` and `]` mark in and out, then **insert** puts just that piece at the playhead.
 
 **4. Timeline and tracks.** Track count is **not fixed**: a new project has one video and one
@@ -420,7 +431,8 @@ audio track, and you add more with `+ Video` / `+ Audio`. Every track header car
 hide or mute, **S** for solo, lock (protects clips from moves, cuts, effects and
 deletion), delete, and a volume slider. A track excluded from the render is visibly faded
 with a struck-through name; a locked one is hatched. Clips drag between tracks, edges trim,
-snapping catches other clips and the playhead, video clips show filmstrips and audio clips
+snapping catches other clips and the playhead, **markers** (`M`) are coloured flags with a note, a
+colour and a length: drag them, double-click to edit, or use the *Markers* tab on the left; video clips show filmstrips and audio clips
 their waveform.
 
 **5. Inspector.** Collapsible sections for the selected clip: transform, compositing, audio, effects,
@@ -518,7 +530,8 @@ Press `?` in the editor for the full, searchable list. On a Mac `Ctrl` is `Cmd`.
 | `Ctrl+L` / `Shift+E` | link or unlink picture and sound / turn clips on or off |
 | `T` / `Shift+D` | title at the playhead / dissolve |
 | `I` `O` / `Alt+X` | mark in, out / clear them; `Shift+Del` with nothing selected cuts the range out |
-| `M` / `Shift+M` | marker at the playhead / next marker |
+| `M` / `Shift+M` | marker at the playhead (again on it: its note) / next marker |
+| `Alt+1` … `Alt+6` | pages: Edit, Video, Titles, Color, Audio, Deliver |
 | `+` `-` / `Shift+Z` | timeline zoom / fit everything |
 | `N` | snapping on / off |
 | `Ctrl+Z` / `Ctrl+Y` | undo / redo |

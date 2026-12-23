@@ -1723,15 +1723,26 @@ class Store:
         return [c.id for _, c in mete]
 
     # ---- marker --------------------------------------------------------
-    def add_marker(self, t: float, note: str = "", kind: str = "nota", duration: float = 0.0) -> dict:
+    def add_marker(self, t: float, note: str = "", kind: str = "nota", duration: float = 0.0,
+                   color: str | None = None) -> dict:
         from . import versions
-        return versions.add_marker(self, t, note, kind, duration)
+        return versions.add_marker(self, t, note, kind, duration, color)
 
-    def set_marker(self, marker_id: str, t: float | None = None, note: str | None = None) -> str:
+    def set_marker(self, marker_id: str, t: float | None = None, note: str | None = None,
+                   color: str | None = None, duration: float | None = None) -> str:
+        from . import versions
         m = next((x for x in self.project.markers if x.id == marker_id), None)
         if m is None:
             raise EditError(f"marker {marker_id!r} does not exist")
+        try:
+            tinta = versions.colore(color) if color is not None else None
+        except ValueError as exc:
+            raise EditError(str(exc)) from exc
         self._touch()
+        if tinta:
+            m.color = tinta
+        if duration is not None:
+            m.duration = round(max(0.0, float(duration)), 3)
         if t is not None:
             m.t = round(max(0.0, float(t)), 3)
             self.project.markers.sort(key=lambda x: x.t)
@@ -1897,9 +1908,13 @@ class Store:
         if bad:
             raise EditError(f"unknown text fields {sorted(bad)}; allowed: {sorted(allowed)}")
         self._touch()
+        # il nome in timeline segue il testo, finche' nessuno l'ha cambiato a mano
+        segue = clip.name in ("testo", clip.text.text[:24])
         for k, v in values.items():
             if v is not None:
                 setattr(clip.text, k, v)
+        if segue:
+            clip.name = clip.text.text[:24] or "testo"
         self._done()
         return clip
 

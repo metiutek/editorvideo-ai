@@ -3,6 +3,8 @@
  *
  *   node test-util.mjs
  */
+import * as tela from './src/tela.js'
+import { PAGINE, SCHEDE, corsie, pagina } from './src/pagine.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { CATEGORIE, corrisponde, perCategoria } from './src/effetti.js'
@@ -10,7 +12,7 @@ import { leggiTrascinati } from './src/trascina.js'
 import { BLOCCO, PEZZO, caricaTrascinati, importaPercorsi, mandaFile } from './src/caricamento.js'
 import { COMANDI, combinazione, comandoDi, daDividere, leggibile, sottoTestina, staScrivendo, tagli, vicino } from './src/scorciatoie.js'
 import { IN_PARALLELO, _azzera, chiedi } from './src/mediaAssets.js'
-import { dettaglioStrumento, impronta, rispostaEq, isKf, sampleKf, transformBox, natura, mostraEsatto, conRitocco,
+import { dettaglioStrumento, impronta, rispostaEq, isKf, sampleKf, natura, mostraEsatto, conRitocco,
   dimensioni, formatoDi, vociComando, curvaMorbida, daRuota, aRuota, timecode } from './src/util.js'
 
 let ok = 0
@@ -118,41 +120,98 @@ test('easing: ease_in_out passa da meta a meta strada', () => {
   assert.ok(sampleKf(v, 0.2) < 0.2)
 })
 
-test('riquadro: clip a schermo intero copre tutta l anteprima', () => {
-  const r = transformBox({
-    box: { left: 10, top: 4, w: 960, h: 540 },
-    canvas: { width: 1920, height: 1080 },
-    native: { width: 1920, height: 1080 },
-  })
-  assert.equal(r.k, 0.5)
-  assert.equal(r.left, 10)
-  assert.equal(r.top, 4)
-  assert.equal(r.width, 960)
-  assert.equal(r.height, 540)
+const HD = { w: 1920, h: 1080 }
+const quasi = (a, b, d = 1e-6) => assert.ok(Math.abs(a - b) <= d, `${a} != ${b}`)
+
+test('monitor: scala e rotazione girano intorno al centro del quadro, come nel render', () => {
+  assert.deepEqual(tela.forma({ x: 0, y: 0, w: 1920, h: 1080 }, { x: 480, y: -270, scale: 0.5, rotation: 0 }),
+    { cx: 480, cy: -270, w: 960, h: 540, rot: 0 })
+  const f = tela.forma({ x: 100, y: 0, w: 10, h: 10 }, { x: 0, y: 0, scale: 2, rotation: 90 })
+  quasi(f.cx, 0); quasi(f.cy, 200)
 })
 
-test('riquadro: scala e offset in pixel di progetto', () => {
-  const r = transformBox({
-    box: { left: 0, top: 0, w: 960, h: 540 },
-    canvas: { width: 1920, height: 1080 },
-    native: { width: 1920, height: 1080 },
-    x: 480, y: -270, scale: 0.5,
-  })
-  // meta' dimensione, spostata di un quarto canvas: a schermo vale la meta'
-  assert.equal(r.width, 480)
-  assert.equal(r.left, 960 / 2 - 240 + 240)
-  assert.equal(r.top, 540 / 2 - 135 - 135)
+test('monitor: dal quadro alla clip e ritorno', () => {
+  const tr = { x: 37, y: -12, scale: 1.7, rotation: 33 }
+  const f = tela.forma({ x: 210, y: -80, w: 1, h: 1 }, tr)
+  const p = tela.versoLocale({ x: f.cx, y: f.cy }, tr)
+  quasi(p.x, 210); quasi(p.y, -80)
+  assert.ok(tela.dentro({ x: f.cx, y: f.cy }, f))
+  assert.ok(!tela.dentro({ x: f.cx + 50, y: f.cy }, f))
 })
 
-test('riquadro: sorgente piu piccola del canvas (fit=none)', () => {
-  const r = transformBox({
-    box: { left: 0, top: 0, w: 640, h: 360 },
-    canvas: { width: 1280, height: 720 },
-    native: { width: 200, height: 120 },
-    scale: 2,
-  })
-  assert.equal(r.width, 200)   // 200 * 2 * 0.5
-  assert.equal(r.height, 120)
+test('monitor: con contain le bande nere non sono la clip', () => {
+  const v = tela.rettMedia({ fit: 'contain' }, { resolution: '1080x1920' }, HD)
+  assert.deepEqual([v.w, v.h], [607.5, 1080])
+  assert.deepEqual(tela.rettMedia({ fit: 'none' }, { resolution: '200x120' }, HD), { x: 0, y: 0, w: 200, h: 120 })
+  assert.ok(tela.pieno({ w: 1920, h: 1080 }, HD) && !tela.pieno(v, HD))
+})
+
+test('monitor: ingrandire tiene fermo il centro dell elemento', () => {
+  const rett = { x: -600, y: 400, w: 300, h: 80 }, tr = { x: 10, y: 20, scale: 1, rotation: 0 }
+  const prima = tela.forma(rett, tr), dopo = tela.forma(rett, tela.attornoAlCentro(rett, tr, { scale: 2, rotation: 40 }))
+  quasi(prima.cx, dopo.cx); quasi(prima.cy, dopo.cy)
+  assert.equal(dopo.w, 600)
+})
+
+test('monitor: la calamita aggancia centro e bordi, da lontano no', () => {
+  const vicino = tela.calamita({ cx: 6, cy: 300, w: 200, h: 100, rot: 0 }, HD, 10)
+  assert.equal(vicino.dx, -6); assert.equal(vicino.dy, 0); assert.equal(vicino.guide.x, 0)
+  assert.equal(tela.calamita({ cx: 855, cy: 0, w: 200, h: 100, rot: 0 }, HD, 10).dx, 5)
+})
+
+test('monitor: su un parametro animato si scrive un keyframe, non si cancella l animazione', () => {
+  assert.equal(tela.conChiave(3, 1, 9), 9)
+  const a = { kf: [{ t: 0, v: 0, ease: 'hold' }, { t: 2, v: 10 }] }
+  assert.deepEqual(tela.conChiave(a, 1, 7).kf.map((k) => [k.t, k.v]), [[0, 0], [1, 7], [2, 10]])
+  assert.deepEqual(tela.conChiave(a, 0.01, 4).kf[0], { t: 0, v: 4, ease: 'hold' })
+})
+
+test('monitor: il testo ingrandito cambia corpo e porta con se bordo e riquadro', () => {
+  assert.deepEqual(tela.testoScalato({ font_size: 60, border_width: 4, box_padding: 20 }, 1.5),
+    { font_size: 90, border_width: 6, box_padding: 30 })
+  assert.equal(tela.testoScalato({ font_size: 10 }, 0.01).font_size, 6)
+})
+
+test('monitor: un area disegnata finisce al posto giusto anche su una clip spostata', () => {
+  const area = { x: 0.5, y: 0.5, w: 0.25, h: 0.25 }
+  assert.deepEqual(tela.areaSuClip(area, { transform: {} }, 0, HD), { x: 960, y: 540, w: 480, h: 270 })
+  assert.deepEqual(tela.areaSuClip(area, { transform: { scale: 2 } }, 0, HD), { x: 960, y: 540, w: 240, h: 135 })
+  assert.deepEqual(tela.areaSuClip(area, { transform: { x: 100 } }, 0, HD), { x: 860, y: 540, w: 480, h: 270 })
+})
+
+test('monitor: tirare un area non la fa uscire dal quadro ne rovesciare', () => {
+  const a = { x: 100, y: 100, w: 200, h: 100 }
+  assert.deepEqual(tela.tiraArea(a, 'move', -500, 20, HD), { x: 0, y: 120, w: 200, h: 100 })
+  assert.deepEqual(tela.tiraArea(a, 'br', 50, 10, HD), { x: 100, y: 100, w: 250, h: 110 })
+  assert.equal(tela.tiraArea(a, 'tl', 900, 0, HD).w, 16)
+})
+
+test('monitor: sopra sta la traccia piu alta, le nascoste e le spente non si prendono', () => {
+  const c = (id, extra = {}) => ({ id, type: 'media', start: 0, end: 5, ...extra })
+  const project = { tracks: [
+    { kind: 'video', clips: [c('testo', { type: 'text' }), c('ripresa')] },
+    { kind: 'video', clips: [c('sopra'), c('spenta', { enabled: false }), c('dopo', { start: 5, end: 9 })] },
+    { kind: 'video', hidden: true, clips: [c('nascosta')] },
+    { kind: 'audio', clips: [c('musica')] },
+  ] }
+  assert.deepEqual(tela.inQuadro(project, 1).map((v) => v.clip.id), ['ripresa', 'testo', 'sopra'])
+})
+
+test('pagine: ogni scheda esiste, ogni pagina ha l assistente e la sua scorciatoia', () => {
+  for (const p of PAGINE) {
+    for (const s of [...p.sinistra, ...p.destra]) assert.ok(SCHEDE[s], `${p.id}: ${s}`)
+    assert.ok(p.destra.includes('chat'), p.id)
+    assert.ok(COMANDI.some((c) => c.id === `pagina-${p.id}`), p.id)
+  }
+  assert.equal(pagina('boh').id, 'edit')
+})
+
+test('pagine: sull audio restano le riprese che suonano', () => {
+  const media = [{ id: 'a', audio: true }, { id: 'm', audio: false }]
+  const tr = [{ id: 'V1', kind: 'video', clips: [{ media: 'a' }] }, { id: 'V2', kind: 'video', clips: [{ media: 'm' }] },
+    { id: 'V3', kind: 'video', clips: [{ media: 'a', audio: { mute: true } }] }, { id: 'A1', kind: 'audio', clips: [] }]
+  const id = (q) => corsie(tr, q, media).map((t) => t.id).join()
+  assert.equal(id('audio'), 'V1,A1'); assert.equal(id('video'), 'V1,V2,V3'); assert.equal(id(null), 'V1,V2,V3,A1')
 })
 
 test('natura della clip: cosa produce davvero, quindi cosa mostrare', () => {

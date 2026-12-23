@@ -14,28 +14,30 @@ const TIPI = { media: 'Media', text: 'Title', color: 'Solid', html: 'Graphic', a
 
 /** Pannello proprieta': clip selezionata, oppure progetto e master. */
 export default function Inspector({
-  project, effects, transitions, clip, playhead, run, setError, setBusy, onProva, onRif, onRitocco,
+  project, effects, transitions, clip, playhead, run, setError, setBusy, onProva, onRif, onRitocco, sezioni = null,
 }) {
+  const mostra = (s) => !sezioni || sezioni.includes(s)
   const call = (op, args) => run(op, args).catch((e) => setError(e.message))
   return (
     <div className="inspector">
       {clip
         ? <ClipPanel clip={clip} effects={effects} transitions={transitions}
             project={project} playhead={playhead} call={call} onProva={onProva} onRif={onRif}
-            onRitocco={onRitocco} />
+            onRitocco={onRitocco} mostra={mostra} />
         : <ProjectPanel project={project} effects={effects} call={call} setBusy={setBusy}
-            setError={setError} onProva={onProva} />}
+            setError={setError} onProva={onProva} mostra={mostra} />}
     </div>
   )
 }
 
-function ClipPanel({ clip, effects, transitions, project, playhead, call, onProva, onRif, onRitocco }) {
+function ClipPanel({ clip, effects, transitions, project, playhead, call, onProva, onRif, onRitocco, mostra }) {
   const clipTime = Math.max(0, playhead - clip.start)
   const set = (patch) => call('set_clip', { clip_id: clip.id, ...patch })
   const tr = clip.transform || {}
   const au = clip.audio || {}
   // si mostra solo quello che la clip produce davvero nel render
   const ha = natura(clip, project)
+  const fx = { video: ha.video && mostra('fx-video'), audio: ha.audio && mostra('fx-audio') }
 
   const azzera = (fn) => (
     <button className="icon sm azzera" title="Reset every value" onClick={fn}><Icon name="annulla" size={12} /></button>
@@ -54,9 +56,9 @@ function ClipPanel({ clip, effects, transitions, project, playhead, call, onProv
         )}
       </div>
 
-      {clip.type === 'text' && <TextPanel clip={clip} call={call} onRitocco={onRitocco} />}
+      {clip.type === 'text' && mostra('text') && <TextPanel clip={clip} call={call} onRitocco={onRitocco} />}
 
-      {ha.video && (
+      {ha.video && mostra('transform') && (
         <Sezione titolo="Transform" azioni={azzera(() => call('set_transform',
           { clip_id: clip.id, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }))}>
           {['x', 'y', 'scale', 'rotation'].map((k) => (
@@ -73,7 +75,7 @@ function ClipPanel({ clip, effects, transitions, project, playhead, call, onProv
         </Sezione>
       )}
 
-      {(ha.video || clip.type !== 'media') && (
+      {(ha.video || clip.type !== 'media') && mostra('compositing') && (
         <Sezione titolo="Compositing">
           {ha.video && (
             <Anim label="Opacity" value={tr.opacity ?? 1} clipTime={clipTime} animatable def={1} min={0} max={1} step={0.05}
@@ -90,7 +92,7 @@ function ClipPanel({ clip, effects, transitions, project, playhead, call, onProv
 
       {clip.type === 'html' && parametriParticelle(clip.html) && <ParticellePanel clip={clip} call={call} />}
 
-      {ha.audio && (
+      {ha.audio && mostra('audio') && (
         <Sezione titolo="Audio" azioni={azzera(() => call('set_audio',
           { clip_id: clip.id, gain_db: 0, mute: false, pan: 0, fade_in: 0, fade_out: 0 }))}>
           <Anim label="Volume (dB)" value={au.gain_db ?? 0} clipTime={clipTime} animatable
@@ -107,10 +109,13 @@ function ClipPanel({ clip, effects, transitions, project, playhead, call, onProv
         </Sezione>
       )}
 
-      <Effects target={clip.id} list={clip.effects || []} effects={effects}
-        clipTime={clipTime} call={call} onProva={onProva} ha={ha} />
+      {(fx.video || fx.audio) && (
+        <Effects target={clip.id} list={clip.effects || []} effects={effects} ha={fx}
+          solo={mostra('fx-video') && mostra('fx-audio') ? null : fx.audio ? 'audio' : 'video'}
+          clipTime={clipTime} call={call} onProva={onProva} />
+      )}
 
-      {ha.video && (
+      {ha.video && mostra('fades') && (
         <Sezione titolo="Fades and transition">
           <Row label="Fade in"><Num value={clip.fade_in || 0} min={0} step={0.05}
             onChange={(v) => call('set_fades', { clip_id: clip.id, fade_in: v })} /></Row>
@@ -120,7 +125,7 @@ function ClipPanel({ clip, effects, transitions, project, playhead, call, onProv
         </Sezione>
       )}
 
-      {clip.type === 'media' && (
+      {clip.type === 'media' && mostra('speed') && (
         <Sezione titolo="Speed">
           <Row label="Speed" title="2 is double speed, 0.5 is slow motion">
             <Num value={clip.speed ?? 1} min={0.01} max={100} step={0.05}
@@ -133,7 +138,7 @@ function ClipPanel({ clip, effects, transitions, project, playhead, call, onProv
         </Sezione>
       )}
 
-      <Sezione titolo="Clip">
+      {mostra('clip') && <Sezione titolo="Clip">
         <Row label="Name"><Text value={clip.name} onChange={(v) => set({ name: v })} /></Row>
         <Row label="Start (s)"><Num value={clip.start} step={0.05}
           onChange={(v) => call('move_clip', { clip_id: clip.id, start: v })} /></Row>
@@ -148,9 +153,9 @@ function ClipPanel({ clip, effects, transitions, project, playhead, call, onProv
           <button className="largo" title="Picture and sound of this shot move, split and get deleted together. Unlink them for J and L cuts"
             onClick={() => call('unlink_clip', { clip_id: clip.id })}>Unlink picture and sound</button>
         )}
-      </Sezione>
+      </Sezione>}
 
-      {clip.type === 'html' && <HtmlPanel clip={clip} call={call} />}
+      {clip.type === 'html' && mostra('html') && <HtmlPanel clip={clip} call={call} />}
     </>
   )
 }
@@ -475,8 +480,10 @@ function Catalogo({ effects, ha, onProva, onAdd, onClose }) {
   )
 }
 
-export function Effects({ target, list, effects, clipTime, call, onProva, ha = { video: true, audio: true } }) {
+export function Effects({ target, list, effects, clipTime, call, onProva, ha = { video: true, audio: true }, solo = null }) {
   const byName = Object.fromEntries(effects.map((e) => [e.name, e]))
+  // sulle pagine di un lavoro solo si vedono gli effetti di quel lavoro
+  const visti = solo ? list.filter((e) => byName[e.type]?.kind === solo) : list
   const args = (extra) => (target ? { clip_id: target, ...extra } : { clip_id: null, ...extra })
   // l'effetto appena aggiunto: si porta in vista e si evidenzia, altrimenti
   // compare piu' in alto, fuori schermo, e sembra che il clic non abbia fatto niente
@@ -497,8 +504,8 @@ export function Effects({ target, list, effects, clipTime, call, onProva, ha = {
 
   return (
     <Sezione titolo="Effects" className="effetti-applicati" azioni={list.length > 0 && (
-      <span className="hint" title="Applied from top to bottom: the order changes the result">{list.length}</span>)}>
-      {list.map((e) => {
+      <span className="hint" title="Applied from top to bottom: the order changes the result">{visti.length}</span>)}>
+      {visti.map((e, n) => {
         const spec = byName[e.type]
         if (!spec) return null
         return (
@@ -512,13 +519,13 @@ export function Effects({ target, list, effects, clipTime, call, onProva, ha = {
               {/* l'ordine della catena cambia il risultato: denoise prima di
                   sharpen pulisce e poi incide, al contrario incide il rumore */}
               <button className="icon sm" title="Move earlier in the chain"
-                disabled={e.i === 0}
-                onClick={() => call('move_effect', args({ index: e.i, to: e.i - 1 }))}>
+                disabled={n === 0}
+                onClick={() => call('move_effect', args({ index: e.i, to: visti[n - 1].i }))}>
                 <Icon name="su" size={13} />
               </button>
               <button className="icon sm" title="Move later in the chain"
-                disabled={e.i === list.length - 1}
-                onClick={() => call('move_effect', args({ index: e.i, to: e.i + 1 }))}>
+                disabled={n === visti.length - 1}
+                onClick={() => call('move_effect', args({ index: e.i, to: visti[n + 1].i }))}>
                 <Icon name="giu" size={13} />
               </button>
               <button className="icon sm danger" title="Remove the effect"
@@ -541,7 +548,7 @@ export function Effects({ target, list, effects, clipTime, call, onProva, ha = {
   )
 }
 
-function ProjectPanel({ project, effects, call, setBusy, setError, onProva }) {
+function ProjectPanel({ project, effects, call, setBusy, setError, onProva, mostra }) {
   const s = project?.settings
   const ln = project?.master?.loudnorm || {}
   const [lufs, setLufs] = useState(ln.target_lufs ?? -14)
@@ -558,7 +565,11 @@ function ProjectPanel({ project, effects, call, setBusy, setError, onProva }) {
   return (
     <>
       <div className="clip-testa"><b>{project.name}</b><span className="hint">Project</span></div>
-      <Sezione titolo="Format">
+      {mostra('text') && !mostra('format') && (
+        <div className="hint" style={{ padding: 10 }}>Click a title or a graphic, on the picture or in the timeline, to change it here.
+          Double-click it on the picture to rewrite it.</div>
+      )}
+      {mostra('format') && <Sezione titolo="Format">
         <Row label="Format"><select value={formatoDi(...s.resolution.split('x').map(Number)) || ''}
           onChange={(e) => call('set_format', { format: e.target.value })}>
           {!formatoDi(...s.resolution.split('x').map(Number)) && <option value="">Custom</option>}
@@ -577,9 +588,9 @@ function ProjectPanel({ project, effects, call, setBusy, setError, onProva }) {
         </select></Row>
         <Row label="Background"><Text value={s.background} onChange={(v) => call('set_settings', { background: v })} /></Row>
         <div className="hint">Timeline duration: {project.duration.toFixed(2)}s</div>
-      </Sezione>
+      </Sezione>}
 
-      <Sezione titolo="Loudness">
+      {mostra('loudness') && <Sezione titolo="Loudness">
         <Row label="Normalise"><Check value={!!ln.enabled}
           onChange={(v) => call('set_loudnorm', { enabled: v, target_lufs: lufs })} /></Row>
         <Row label="Target LUFS"><Num value={lufs} min={-40} max={0} step={0.5} onChange={setLufs} /></Row>
@@ -587,12 +598,16 @@ function ProjectPanel({ project, effects, call, setBusy, setError, onProva }) {
         <div className="hint">
           -14 YouTube/Spotify · -16 podcast · -23 TV. {ln.measured ? 'Measured.' : 'Not measured: dynamic normalisation.'}
         </div>
-      </Sezione>
+      </Sezione>}
 
-      <Sidechain project={project} call={call} />
+      {mostra('ducking') && <Sidechain project={project} call={call} />}
 
-      <Effects target={null} list={project.master.effects.map((e, i) => ({ ...e, i }))}
-        effects={effects} clipTime={0} call={call} onProva={onProva} />
+      {(mostra('fx-video') || mostra('fx-audio')) && (
+        <Effects target={null} list={project.master.effects.map((e, i) => ({ ...e, i }))} effects={effects}
+          ha={{ video: mostra('fx-video'), audio: mostra('fx-audio') }}
+          solo={mostra('fx-video') && mostra('fx-audio') ? null : mostra('fx-audio') ? 'audio' : 'video'}
+          clipTime={0} call={call} onProva={onProva} />
+      )}
     </>
   )
 }

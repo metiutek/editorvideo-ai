@@ -218,6 +218,22 @@ input[type=range]::-moz-range-thumb { width: 7px; height: 13px; border-radius: 2
 .section-title .hint { font-weight: 400; }
 .barra-pannello { flex: none; display: flex; align-items: center; gap: 4px; padding: 5px 6px; border-bottom: 1px solid var(--bg); }
 
+/* le pagine: sempre in vista, nello stesso posto */
+.pagine { flex: none; display: flex; justify-content: center; height: 36px; margin-top: 2px; background: var(--panel); }
+.pagine button { height: 100%; min-width: 92px; gap: 7px; border: 0; border-radius: 0; background: transparent; color: var(--dim); box-shadow: inset 0 2px transparent; }
+.pagine button:hover:not(:disabled) { background: var(--panel-2); color: var(--text); }
+.pagine button.on { color: var(--text); background: var(--panel-2); box-shadow: inset 0 2px var(--accent); }
+.pagine button.on .ico { color: var(--accent); }
+.azioni-pagina { display: flex; gap: 6px; }
+.tabs .conto { margin-left: 5px; color: var(--faint); font-size: 11px; }
+.tabs .zoom-monitor { height: 22px; width: auto; align-self: center; margin-left: 4px; flex: none; }
+.esporta-pagina .body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+.esporta-pagina .foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px; border-top: 2px solid var(--bg); }
+.pagina-colore .clip-testa .chip { flex: none; }
+.pagina-colore .avvio { padding: 10px; }
+.pagina-colore .avvio .largo { width: 100%; margin-bottom: 6px; }
+.pagina-colore .gruote { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+
 /* barra di stato: formato, fotogrammi, quanto c'e' in timeline */
 .stato {
   flex: none; display: flex; align-items: center; gap: 16px; height: 22px; padding: 0 10px 0 4px; margin-top: 2px;
@@ -298,7 +314,10 @@ input[type=range]::-moz-range-thumb { width: 7px; height: 13px; border-radius: 2
 
 /* Il canvas ha le proporzioni del progetto; ogni clip e' un livello sovrapposto
    nello stesso ordine del compilatore. */
-.live { position: absolute; inset: 0; display: grid; place-items: center; }
+/* un margine intorno al quadro: le maniglie agli angoli si devono poter prendere */
+.live { position: absolute; inset: 16px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
+.live > * { grid-area: 1 / 1; }
+.preview:fullscreen .live { inset: 0; }
 .livecanvas { position: relative; overflow: hidden; background: #000; }
 .livelayer { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: center; will-change: transform, opacity; }
 .livehtml { pointer-events: none; }
@@ -308,7 +327,8 @@ input[type=range]::-moz-range-thumb { width: 7px; height: 13px; border-radius: 2
   background: transparent; color-scheme: normal; pointer-events: none;
 }
 .livetext { display: grid; place-items: center; text-align: center; pointer-events: none; }
-.livetext span { white-space: pre-wrap; font-family: 'Segoe UI', system-ui, sans-serif; font-weight: 900; }
+/* lo stesso carattere del render (graph.DEFAULT_FONTS), o il testo tirato a mano esce di un'altra misura */
+.livetext span { white-space: pre-wrap; font-family: Arial, 'DejaVu Sans', Helvetica, sans-serif; font-weight: 400; line-height: normal; }
 
 .transport {
   flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px;
@@ -326,14 +346,37 @@ input[type=range]::-moz-range-thumb { width: 7px; height: 13px; border-radius: 2
 .source { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .srcbar { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 36px; border-top: 1px solid var(--bg); }
 
-.gizmo { position: absolute; border: 1px solid var(--accent); cursor: move; z-index: 8; }
-.gizmo.locked { border-style: dashed; cursor: not-allowed; }
-.gizmo .gh { position: absolute; width: 8px; height: 8px; background: #fff; border: 1px solid var(--accent-dim); }
-.gizmo .gh.tl { left: -4px; top: -4px; cursor: nwse-resize; }
-.gizmo .gh.tr { right: -4px; top: -4px; cursor: nesw-resize; }
-.gizmo .gh.bl { left: -4px; bottom: -4px; cursor: nesw-resize; }
-.gizmo .gh.br { right: -4px; bottom: -4px; cursor: nwse-resize; }
-.gizmo .gsize { position: absolute; left: 0; top: -20px; font-size: 11px; color: #fff; background: rgba(0,0,0,.7); padding: 1px 5px; font-variant-numeric: tabular-nums; }
+/* gli elementi presi con le mani: riquadro, maniglie, aree degli effetti, guide */
+.livesopra { position: relative; z-index: 8; }
+.gizmo { position: absolute; inset: 0; touch-action: none; }
+.gizmo::before { content: ''; position: absolute; inset: -18px; }
+.g-box, .g-sotto, .g-area { position: absolute; transform-origin: center; }
+.g-box { box-shadow: 0 0 0 1px var(--accent), 0 0 0 2px rgba(0,0,0,.45); cursor: move; }
+.g-box.bloccato { box-shadow: 0 0 0 1px var(--faint); cursor: not-allowed; }
+.g-sotto { box-shadow: 0 0 0 1px rgba(255,255,255,.75), 0 0 0 2px rgba(0,0,0,.4); pointer-events: none; }
+.g-sotto span, .g-misura, .g-nome {
+  position: absolute; left: 0; bottom: calc(100% + 4px); padding: 1px 5px; font-size: 11px; line-height: 15px; white-space: nowrap;
+  color: #fff; background: rgba(0,0,0,.75); font-variant-numeric: tabular-nums; pointer-events: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis;
+}
+.g-misura { left: 50%; bottom: auto; top: calc(100% + 8px); margin-left: -24px; }
+.g-angolo { position: absolute; width: 9px; height: 9px; background: #fff; box-shadow: 0 0 0 1px var(--accent-dim); }
+.g-angolo::after, .g-gira::after { content: ''; position: absolute; inset: -7px; }
+.g-angolo.tl { left: -5px; top: -5px; cursor: nwse-resize; }
+.g-angolo.tr { right: -5px; top: -5px; cursor: nesw-resize; }
+.g-angolo.bl { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.g-angolo.br { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.g-asta { position: absolute; left: 50%; top: 0; width: 1px; height: 22px; background: var(--accent); pointer-events: none; }
+.g-gira { position: absolute; left: 50%; top: 22px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px var(--accent-dim); cursor: grab; }
+.g-box.basso .g-asta { top: -22px; }
+.g-box.basso .g-gira { top: -30px; }
+.g-area { box-shadow: 0 0 0 1px var(--sun), 0 0 0 2px rgba(0,0,0,.45); cursor: move; }
+.g-area.tonda { border-radius: 50%; }
+.g-area .g-nome { background: var(--sun); color: #1a1405; }
+.g-area .g-angolo { box-shadow: 0 0 0 1px #6b5615; }
+.g-guida { position: absolute; background: var(--sun); pointer-events: none; }
+.g-guida.v { top: 0; bottom: 0; width: 1px; }
+.g-guida.o { left: 0; right: 0; height: 1px; }
+.g-testo { position: absolute; transform: translate(-50%, -50%); resize: none; background: rgba(15,15,15,.92); border: 1px solid var(--accent); padding: 6px 10px; line-height: 1.25; font-weight: 700; z-index: 2; }
 
 /* area da indicare sul monitor */
 .areapick { position: absolute; inset: 0; cursor: crosshair; z-index: 5; background: rgba(0,0,0,.18); }
@@ -454,10 +497,40 @@ button.ghost.tratto-info { color: var(--accent); }
 .ruler .tratto { position: absolute; top: 0; bottom: 0; pointer-events: none; background: var(--accent-soft); border: solid var(--accent); border-width: 0 1px; }
 .tratto-corpo { position: absolute; top: 24px; bottom: 0; z-index: 1; pointer-events: none; background: rgba(255,255,255,.04); }
 .ruler .marker {
-  position: absolute; bottom: 0; width: 10px; height: 13px; margin-left: -5px; padding: 0; z-index: 1;
-  border: 0; border-radius: 0; background: var(--colore, var(--sun)); clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+  position: absolute; bottom: 0; height: 15px; width: 11px; margin-left: -5px; padding: 0; z-index: 2; border: 0; border-radius: 0;
+  background: none; cursor: ew-resize; overflow: visible; justify-content: flex-start; touch-action: none;
 }
-.ruler .marker:hover, .ruler .marker:focus-visible { background: var(--colore, var(--sun)); filter: brightness(1.25); }
+.ruler .marker i { position: absolute; inset: 0; background: var(--colore, var(--sun)); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); }
+.ruler .marker.lungo::before { content: ''; position: absolute; left: 5px; top: 0; height: 4px; width: var(--lungo); background: var(--colore); opacity: .6; }
+.ruler .marker span {
+  position: absolute; left: 13px; top: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  font-size: 10px; line-height: 14px; padding: 0 4px; color: var(--text); background: var(--panel-2); border-left: 2px solid var(--colore, var(--sun));
+}
+.ruler .marker:hover, .ruler .marker:focus-visible { background: none; filter: brightness(1.2); z-index: 3; }
+.ruler .marker:hover span { max-width: 320px; }
+.marker-riga { position: absolute; top: 24px; bottom: 0; width: 1px; z-index: 4; pointer-events: none; background: var(--colore, var(--sun)); opacity: .45; }
+
+/* elenco dei marker */
+.mk .barra-pannello .mk-filtro { width: 20px; padding: 0; border-color: transparent; background: transparent; }
+.mk-filtro i { width: 10px; height: 10px; display: block; }
+.mk .barra-pannello .mk-filtro.on { border-color: var(--text); }
+.mk-elenco { flex: 1; min-height: 0; overflow-y: auto; }
+.mk-riga { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 6px 3px 8px; }
+.mk-riga:hover { background: var(--panel-2); }
+.mk-riga.ora { background: var(--accent-soft); }
+.mk-colore { width: 12px; height: 12px; padding: 0; border: 0; flex: none; }
+.mk-colore:hover:not(:disabled) { filter: brightness(1.2); }
+.mk-tempo { padding: 0 5px; font-variant-numeric: tabular-nums; }
+.mk-riga input { flex: 1; min-width: 60px; background: transparent; border-color: transparent; }
+.mk-riga input:hover, .mk-riga input:focus { background: var(--field); border-color: var(--line); }
+.mk-colori { display: inline-flex; gap: 5px; padding: 4px 0 4px 16px; }
+.mk-colori button { width: 18px; height: 18px; padding: 0; border: 1px solid transparent; }
+.mk-colori button.on { outline: 2px solid var(--text); outline-offset: 1px; }
+.mk-modale { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.mk-modale .mk-colori { padding: 0; }
+.mk-modale label { display: flex; align-items: center; gap: 8px; color: var(--dim); }
+.mk-modale input { width: 70px; }
+
 /* Stacco fra due clip: bersaglio per le transizioni trascinate. Invisibile
    finche' non ci passa sopra qualcosa, altrimenti sarebbe una riga in piu' su ogni taglio. */
 .giunzione { position: absolute; top: 0; bottom: 0; width: 18px; margin-left: -9px; z-index: 3; pointer-events: none; }

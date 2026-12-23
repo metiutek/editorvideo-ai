@@ -2071,14 +2071,15 @@ async def check_cuts(clip: str, model: str = "small", language: str | None = Non
 
 @_strumento()
 def marker(t: float, note: str = "", kind: str = "nota", duration: float = 0.0,
-           project: str | None = None) -> dict:
+           color: str | None = None, project: str | None = None) -> dict:
     """Ancora una nota a un istante della timeline.
 
-    kind: nota | da_fare | problema | approvato. duration > 0 marca una regione.
+    kind: nota | da_fare | problema | approvato (ognuno col suo colore; color
+    "#rrggbb" per un altro). duration > 0 marca una regione.
     E' la memoria del montaggio tra una sessione e l'altra: perche' un taglio
     sta li', cosa manca, dove qualcuno ha detto che non funziona.
     """
-    return versions.add_marker(_store(project), t, note, kind, duration)
+    return versions.add_marker(_store(project), t, note, kind, duration, color)
 
 
 @_strumento()
