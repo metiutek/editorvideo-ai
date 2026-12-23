@@ -550,6 +550,7 @@ vedit import-timeline project.json from_resolve.otio  # appended to the timeline
 vedit effects video                      # effect catalogue with parameters
 vedit doctor                             # ffmpeg, encoders, filters
 vedit install-ffmpeg                     # download ffmpeg + ffprobe into ~/.vedit/bin
+vedit update                             # latest version, for a copy installed from the repo
 vedit ui                                 # web interface
 ```
 

@@ -4,6 +4,11 @@ Le voci più recenti stanno in cima.
 
 ## Non rilasciato
 
+### Aggiornare
+
+- **`vedit update`**: con l'installazione dalla repo scarica le novita' e ricompila l'interfaccia
+  solo se serve. Con quella da PyPI dice il comando da lanciare.
+
 ### Colore e audio professionali
 
 - **Correzione colore** (`grade`): ruote lift/gamma/gain/offset, curve RGB e per tinta, selezione di

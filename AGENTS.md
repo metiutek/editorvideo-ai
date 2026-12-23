@@ -133,6 +133,7 @@ backend/vedit/
   guida.py       come si monta, a capitoli (strumento guide) e regole brevi dei prompt
   mcp_server.py  strumenti MCP
   api.py         API REST/WebSocket per la UI
+  aggiorna.py    vedit update: git pull e interfaccia ricompilata se serve
   cli.py         riga di comando
 frontend/src/    interfaccia web (React + Vite)
 tests/           test, inclusi render reali di ogni effetto

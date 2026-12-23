@@ -277,6 +277,17 @@ def cmd_gen_setup(a) -> int:
     return 0
 
 
+def cmd_update(a) -> int:
+    """Ultima versione dalla repo, interfaccia compresa."""
+    from . import aggiorna
+
+    if aggiorna.aggiorna():
+        print("aggiornato: se l'editor e' aperto, chiudilo e rilancia vedit ui")
+    else:
+        print("gia' aggiornato")
+    return 0
+
+
 def cmd_mcp(a) -> int:
     from .mcp_server import main as mcp_main
 
@@ -429,6 +440,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--video-model")
     g.add_argument("--address", help="indirizzo del servizio (es. un server locale compatibile)")
     g.set_defaults(func=cmd_gen_setup)
+
+    up = sub.add_parser("update", help="aggiorna vedit all'ultima versione (copia dalla repo)")
+    up.set_defaults(func=cmd_update)
 
     m = sub.add_parser("mcp", help="avvia il server MCP su stdio")
     m.set_defaults(func=cmd_mcp)

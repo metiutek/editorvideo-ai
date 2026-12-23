@@ -562,6 +562,7 @@ vedit export-timeline progetto.json montaggio.fcpxml   # .fcpxml .otio .edl
 vedit import-timeline progetto.json da_resolve.otio    # accodata alla timeline
 vedit effects video                      # catalogo effetti e parametri
 vedit doctor                             # ffmpeg, encoder, filtri
+vedit update                             # ultima versione, per la copia installata dalla repo
 vedit ui                                 # interfaccia web
 ```
 
