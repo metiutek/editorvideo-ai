@@ -75,12 +75,12 @@ export default function Voce({ playhead, run, setError, flash, onClose }) {
   return (
     <Modal title="Voiceover from text" onClose={onClose}
       actions={<>
-        <button onClick={onClose}>cancel</button>
+        <button onClick={onClose}>Cancel</button>
         <button className="primary" disabled={!stato || !battute.length || !!lavoro} onClick={genera}>
-          <Icon name="voce" />{lavoro || 'generate and add'}
+          <Icon name="voce" />{lavoro || 'Generate and add'}
         </button>
       </>}>
-      {!stato ? <div className="hint">loading…</div> : (<>
+      {!stato ? <div className="hint">Loading…</div> : (<>
         <div className="provgrid">
           {stato.motori.map((x) => (
             <button key={x.id} className={`prov ${x.id === mid ? 'on' : ''}`} onClick={() => setMid(x.id)}>
@@ -95,36 +95,36 @@ export default function Voce({ playhead, run, setError, flash, onClose }) {
             {m.vuole_chiave && (
               <label className="campo"><span>API key</span>
                 <input type="password" autoComplete="off" value={chiave}
-                  placeholder={m.chiave ? `saved (${m.chiave})` : 'paste the key here'}
+                  placeholder={m.chiave ? `Saved (${m.chiave})` : 'Paste the key here'}
                   onChange={(e) => setChiave(e.target.value)} />
               </label>
             )}
             {m.indirizzo_modificabile && (
-              <label className="campo"><span>address</span>
+              <label className="campo"><span>Address</span>
                 <input value={indirizzo} placeholder="https://…/v1"
                   onChange={(e) => setIndirizzo(e.target.value)} />
               </label>
             )}
-            <label className="campo"><span>voice</span>
+            <label className="campo"><span>Voice</span>
               <input list="voci-tts" value={voce}
-                placeholder={m.id === 'piper' ? 'C:\\voices\\it_IT-paola-medium.onnx' : 'default'}
+                placeholder={m.id === 'piper' ? 'C:\\voices\\it_IT-paola-medium.onnx' : 'Default'}
                 onChange={(e) => setVoce(e.target.value)} />
               <datalist id="voci-tts">{voci.map((v) => <option key={v} value={v} />)}</datalist>
             </label>
             {!m.pronto && m.motivo && <div className="hint warn">{m.motivo}</div>}
           </div>
         )}
-        <label className="campo"><span>text — one paragraph per line, separated by an empty line</span>
+        <label className="campo"><span>Text — one paragraph per line, separated by an empty line</span>
           <textarea className="voce-testo" value={testo} onChange={(e) => setTesto(e.target.value)}
             placeholder="What the voice says. The first line starts at the playhead, the others follow." />
         </label>
-        <div className="row"><label>speed</label>
+        <div className="row"><label>Speed</label>
           <input type="range" min={0.5} max={2} step={0.05} value={velocita}
             onChange={(e) => setVelocita(Number(e.target.value))} />
           <span className="hint">{velocita.toFixed(2)}x</span></div>
         {mid === 'openai' && (
-          <label className="campo"><span>how to say it (tone, pace, emotion)</span>
-            <input value={istruzioni} placeholder="calm and warm, like a documentary narrator"
+          <label className="campo"><span>How to say it (tone, pace, emotion)</span>
+            <input value={istruzioni} placeholder="Calm and warm, like a documentary narrator"
               onChange={(e) => setIstruzioni(e.target.value)} />
           </label>
         )}

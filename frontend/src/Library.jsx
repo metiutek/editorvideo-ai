@@ -1,100 +1,196 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { api } from './api.js'
 import Icon from './Icons.jsx'
+import { PARTICELLE } from './Particelle.jsx'
+import { PARAMETRI, corrisponde, perCategoria } from './effetti.js'
+
+const maiuscola = (s) => s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ')
+// le frecce dei nomi del backend ("Wipe ▸") diventano parole: si leggono e si cercano
+const FRECCE = { '▸': 'right', '◂': 'left', '▾': 'down', '▴': 'up' }
+const inParole = (s) => s.replace(/[▸◂▾▴]/g, (f) => FRECCE[f])
+
+const leggiAperte = () => {
+  try { return new Set(JSON.parse(localStorage.getItem('vedit.effetti')) || ['Video effects']) } catch { return new Set(['Video effects']) }
+}
 
 /**
- * Libreria di look, catene audio e transizioni gia' pronte.
+ * Browser degli effetti: un albero solo con dentro tutto cio' che si puo'
+ * applicare (effetti, look, transizioni, titoli, generatori), una riga per
+ * voce e la ricerca che attraversa ogni cartella.
  *
- * Il pannello proprieta' espone i mattoni con tutti i parametri; qui si sceglie
- * per nome. Clic = applica alla clip selezionata, trascina = applica alla clip
- * su cui lasci il mouse.
+ * Un clic sceglie e mostra il risultato sul monitor, il doppio clic o "Apply"
+ * applica, il trascinamento lascia la voce sulla clip: provare non cambia mai
+ * il progetto. In fondo sta la descrizione della voce scelta, che cosi' non
+ * occupa due righe per ognuna delle cento in elenco.
  */
-export default function Library({ library, blocks, clip, onPreset, onTransition, onBlock, setError, onProva }) {
+export default function Library({
+  library, blocks, effects, clip, onPreset, onEffect, onTransition, onBlock, onParticelle, onSuMisura, setError, onProva,
+}) {
   const [q, setQ] = useState('')
-  const [tab, setTab] = useState('video')   // video | audio | transitions | graphics
-  const [scelto, setScelto] = useState(null) // blocco aperto nel modulo
+  const [aperte, setAperte] = useState(leggiAperte)
+  const [scelta, setScelta] = useState(null)   // chiave della voce
   const [vals, setVals] = useState({})
+  const [mie, setMie] = useState([])           // particelle salvate da chi monta
 
-  const items = useMemo(() => {
-    // i blocchi grafici hanno le stesse righe delle altre voci (id, nome, gruppo, descrizione)
-    const list = tab === 'graphics'
-      ? (blocks || []).map((b) => ({
-        id: b.id, name: b.id.replace(/_/g, ' '), group: b.categoria, desc: b.descrizione,
-      }))
-      : (library?.[tab] || [])
-    const needle = q.trim().toLowerCase()
-    const hit = needle
-      ? list.filter((p) => `${p.name} ${p.desc || ''} ${p.group}`.toLowerCase().includes(needle))
-      : list
-    const groups = new Map()
-    for (const p of hit) {
-      if (!groups.has(p.group)) groups.set(p.group, [])
-      groups.get(p.group).push(p)
+  // si rileggono aprendo la cartella: quelle create dall'agente compaiono da sole
+  const generatori = aperte.has('Generators') || !!q
+  useEffect(() => {
+    if (generatori) api.particelle().then((r) => setMie(r.personali || [])).catch(() => {})
+  }, [generatori])
+
+  const albero = useMemo(() => {
+    const fx = (kind) => perCategoria(effects, kind).map(([g, l]) => [g, l.map((e) => (
+      { tipo: 'effect', id: e.name, nome: e.label, desc: e.desc, kind, icona: e.name }))])
+    const preset = (tab, tipo) => {
+      const gruppi = new Map()
+      for (const p of library?.[tab] || []) {
+        if (!gruppi.has(p.group)) gruppi.set(p.group, [])
+        gruppi.get(p.group).push({ tipo, id: p.id, nome: inParole(p.name), desc: p.desc, durata: p.duration, kind: tab, icona: p.id })
+      }
+      return [...gruppi]
     }
-    return [...groups.entries()]
-  }, [library, blocks, tab, q])
-
-  const isTransition = tab === 'transitions'
-  const isGraphics = tab === 'graphics'
-  const blocco = scelto ? (blocks || []).find((b) => b.id === scelto) : null
-
-  const apriBlocco = (id) => {
-    const b = (blocks || []).find((x) => x.id === id)
-    if (!b) return
-    setVals(Object.fromEntries(Object.entries(b.parametri).map(([k, p]) => [k, p.default])))
-    setScelto(id)
-  }
-  const aggiungiBlocco = () => {
-    if (!blocco) return
-    // al server solo cio' che l'utente ha cambiato: il resto sono i default del blocco
-    const cambiati = {}
-    for (const [k, p] of Object.entries(blocco.parametri)) {
-      const v = vals[k]
-      if (v === p.default || v === '' || v === undefined) continue
-      cambiati[k] = p.tipo === 'numero' ? Number(v) : v
+    const blocchi = new Map()
+    for (const b of blocks || []) {
+      const g = maiuscola(b.categoria)
+      if (!blocchi.has(g)) blocchi.set(g, [])
+      blocchi.get(g).push({ tipo: 'block', id: b.id, nome: maiuscola(b.id), desc: b.descrizione, blocco: b, icona: 'testo' })
     }
-    onBlock?.(blocco.id, cambiati)
-  }
+    const particelle = (l) => l.map(([id, nome]) => ({ tipo: 'particles', id, nome: maiuscola(nome), icona: 'grain',
+      desc: 'Animated particles on a transparent clip, added at the playhead.' }))
+    return [
+      ['Video effects', fx('video')],
+      ['Looks', preset('video', 'preset')],
+      ['Transitions', preset('transitions', 'transition')],
+      ['Titles and graphics', [...blocchi]],
+      ['Generators', [['Particles', [...particelle(PARTICELLE),
+        { tipo: 'custom', id: '__nuove', nome: 'Custom particles…', icona: 'piu', desc: 'Design your own shape, motion and colours.' }]],
+      ...(mie.length ? [['Saved by you', particelle(mie.map((p) => [p.id, p.nome]))]] : [])]],
+      ['Audio effects', fx('audio')],
+      ['Audio presets', preset('audio', 'preset')],
+    ].map(([nome, gruppi]) => [nome, gruppi
+      .map(([g, l]) => [g, q ? l.filter((v) => corrisponde(q, v.nome, v.desc, g, nome)) : l])
+      .filter(([, l]) => l.length)])
+      .filter(([, gruppi]) => gruppi.length)
+  }, [library, blocks, effects, mie, q])
 
-  const apply = (item) => {
-    if (isGraphics) { apriBlocco(item.id); return }
-    if (isTransition) {
-      if (!clip) { setError('select a clip first: the transition goes at its end'); return }
-      onTransition(item.id, item.duration)
+  const chiave = (v) => `${v.tipo}:${v.kind || ''}:${v.id}`
+  const voce = useMemo(() => {
+    for (const [, gruppi] of albero) for (const [, l] of gruppi) for (const v of l) if (chiave(v) === scelta) return v
+    return null
+  }, [albero, scelta])
+
+  const apri = (nome) => setAperte((s) => {
+    const n = new Set(s)
+    if (n.has(nome)) n.delete(nome); else n.add(nome)
+    try { localStorage.setItem('vedit.effetti', JSON.stringify([...n])) } catch { /* solo questa sessione */ }
+    return n
+  })
+
+  /** Quello che il monitor puo' mostrare in un fotogramma fermo: suoni e passaggi no. */
+  const prova = (v) => {
+    if (v?.tipo === 'effect' && v.kind === 'video') return { effect: v.id, label: v.nome }
+    if (v?.tipo === 'preset' && v.kind === 'video' && clip) return { preset: v.id, label: v.nome }
+    return null
+  }
+  const scegli = (v) => {
+    setScelta(chiave(v))
+    if (v.blocco) setVals(Object.fromEntries(Object.entries(v.blocco.parametri).map(([k, p]) => [k, p.default])))
+  }
+  const applica = (v) => {
+    onProva?.(null)
+    if (v.tipo === 'effect') { onEffect(v.id, clip?.id ?? null); return }
+    if (v.tipo === 'particles') { onParticelle(v.id); return }
+    if (v.tipo === 'custom') { onSuMisura(); return }
+    if (v.tipo === 'block') {
+      // al server solo cio' che l'utente ha cambiato: il resto sono i default del blocco
+      const cambiati = {}
+      for (const [k, p] of Object.entries(v.blocco.parametri)) {
+        const x = scelta === chiave(v) ? vals[k] : undefined
+        if (x === p.default || x === '' || x === undefined) continue
+        cambiati[k] = p.tipo === 'numero' ? Number(x) : x
+      }
+      onBlock?.(v.id, cambiati)
+      return
+    }
+    if (v.tipo === 'transition') {
+      if (!clip) { setError('Select a clip first: the transition goes at its end'); return }
+      onTransition(v.id, v.durata)
       return
     }
     // senza clip selezionata i look video vanno sul master, cioe' su tutto il video
-    if (!clip && tab === 'audio') { setError('select the audio clip to apply it to'); return }
-    onPreset(item.id, clip?.id ?? null)
+    if (!clip && v.kind === 'audio') { setError('Select the audio clip to apply it to'); return }
+    onPreset(v.id, clip?.id ?? null)
   }
 
-  const target = isTransition
-    ? (clip ? `at the end of ${clip.name || clip.id}` : 'no clip selected')
-    : (clip ? `on ${clip.name || clip.id}` : tab === 'audio' ? 'no clip selected' : 'on the whole video')
+  const dove = !voce ? '' : ['block', 'particles'].includes(voce.tipo) ? 'Goes on a track above, at the playhead'
+    : voce.tipo === 'custom' ? '' : clip ? (voce.tipo === 'transition' ? `At the end of ${clip.name || clip.id}` : `On ${clip.name || clip.id}`)
+      : voce.tipo === 'transition' || (voce.tipo === 'preset' && voce.kind === 'audio') ? 'No clip selected' : 'On the whole video'
 
   return (
-    <div className="side">
-      <div className="tabs">
-        <button className={tab === 'video' ? 'on' : ''} onClick={() => setTab('video')}>look</button>
-        <button className={tab === 'audio' ? 'on' : ''} onClick={() => setTab('audio')}>audio</button>
-        <button className={tab === 'transitions' ? 'on' : ''}
-          onClick={() => setTab('transitions')}>transitions</button>
-        <button className={tab === 'graphics' ? 'on' : ''}
-          title="Ready-made motion graphics: titles, counters, charts, transitions"
-          onClick={() => { setTab('graphics'); setScelto(null) }}>graphics</button>
+    <div className="side effetti">
+      <div className="barra-pannello">
+        <div className="campo-cerca">
+          <Icon name="cerca" size={13} />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search effects, looks, titles"
+            aria-label="Search effects" onKeyDown={(e) => e.key === 'Escape' && setQ('')} />
+        </div>
       </div>
 
-      {isGraphics && blocco ? (
-        <div className="blockform">
-          <button className="ghost" onClick={() => setScelto(null)}>‹ all graphics</button>
-          <div className="pname">{blocco.id.replace(/_/g, ' ')}</div>
-          <div className="pdesc">{blocco.descrizione}</div>
-          {Object.entries(blocco.parametri).map(([k, p]) => (
-            <label key={k} className="campo" title={p.descrizione}>
-              <span>{k.replace(/_/g, ' ')}</span>
+      <div className="albero" onMouseLeave={() => onProva?.(null)}>
+        {albero.map(([nome, gruppi]) => {
+          const aperta = !!q || aperte.has(nome)
+          return (
+            <section key={nome}>
+              <button className="albero-cartella" aria-expanded={aperta} onClick={() => !q && apri(nome)}>
+                <Icon name={aperta ? 'giu' : 'destra'} size={12} />{nome}
+                <span className="conto">{gruppi.reduce((n, [, l]) => n + l.length, 0)}</span>
+              </button>
+              {aperta && gruppi.map(([g, lista]) => (
+                <div key={g}>
+                  <div className="albero-gruppo">{g}</div>
+                  {lista.map((v) => {
+                    const k = chiave(v)
+                    const trascina = { effect: 'text/effect', preset: 'text/preset', transition: 'text/transition' }[v.tipo]
+                    return (
+                      <div key={k} className={`preset ${k === scelta ? 'on' : ''}`} data-voce={k} tabIndex={0}
+                        role="button" aria-pressed={k === scelta} title={v.desc || v.nome} draggable={!!trascina}
+                        onDragStart={(e) => {
+                          onProva?.(null)
+                          e.dataTransfer.setData(trascina, v.id)
+                          if (v.tipo === 'transition') e.dataTransfer.setData('text/duration', String(v.durata))
+                          e.dataTransfer.effectAllowed = 'copy'
+                        }}
+                        onClick={() => scegli(v)} onDoubleClick={() => applica(v)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); scegli(v); applica(v) } }}
+                        onFocus={() => scegli(v)}
+                        onMouseEnter={() => onProva?.(prova(v))}>
+                        <Icon name={v.icona} fallback={v.kind === 'audio' ? 'audio' : 'fx'} size={14} />
+                        <span className="pname">{v.nome}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              ))}
+            </section>
+          )
+        })}
+        {!albero.length && <div className="vuoto">Nothing matches “{q}”.</div>}
+      </div>
+
+      <div className={`dettaglio ${voce?.blocco ? 'blockform' : ''}`}>
+        {voce ? (<>
+          <div className="dettaglio-testa">
+            <b>{voce.nome}</b>
+            <button className="primary" onClick={() => applica(voce)}>{voce.tipo === 'custom' ? 'Design' : ['block', 'particles'].includes(voce.tipo) ? 'Add' : 'Apply'}</button>
+          </div>
+          {voce.desc && <div className="hint">{voce.desc}</div>}
+          {voce.blocco && Object.entries(voce.blocco.parametri).map(([k, p]) => (
+            <label key={k} className="row campo" title={p.descrizione}>
+              <span>{PARAMETRI[k] || maiuscola(k)}</span>
               {p.tipo === 'scelta' ? (
                 <select value={vals[k] ?? p.default}
                   onChange={(e) => setVals((v) => ({ ...v, [k]: e.target.value }))}>
-                  {p.scelte.map((c) => <option key={c} value={c}>{c}</option>)}
+                  {p.scelte.map((c) => <option key={c} value={c}>{maiuscola(c)}</option>)}
                 </select>
               ) : p.tipo === 'numero' ? (
                 <input type="number" min={p.min} max={p.max} step="any" value={vals[k] ?? p.default}
@@ -108,54 +204,9 @@ export default function Library({ library, blocks, clip, onPreset, onTransition,
               )}
             </label>
           ))}
-          <button className="primary" onClick={aggiungiBlocco}>add at the playhead</button>
-        </div>
-      ) : null}
-
-      {!(isGraphics && blocco) && <div className="libsearch">
-        <Icon name="cerca" size={14} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="search…"
-          onKeyDown={(e) => e.key === 'Escape' && setQ('')} />
-      </div>}
-
-      {!(isGraphics && blocco) && <div className="medialist">
-        {items.map(([group, list]) => (
-          <div key={group}>
-            <div className="libgroup">{group}</div>
-            {list.map((p) => (
-              <div
-                key={p.id}
-                className="preset"
-                draggable={!isGraphics}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData(isTransition ? 'text/transition' : 'text/preset', p.id)
-                  if (isTransition) e.dataTransfer.setData('text/duration', String(p.duration))
-                  e.dataTransfer.effectAllowed = 'copy'
-                }}
-                onClick={() => { onProva?.(null); apply(p) }}
-                // le transizioni non si provano in un fotogramma fermo: sono un
-                // passaggio *fra* due clip, e un istante solo non direbbe nulla
-                onMouseEnter={() => !isTransition && !isGraphics && clip && onProva?.({ preset: p.id, label: p.name })}
-                onMouseLeave={() => onProva?.(null)}
-                title={`${p.desc || ''}`
-                  + (isTransition || !clip ? '' : '\nhover to preview it')
-                  + '\nclick: apply · drag: drop on the clip'}
-              >
-                {/* l'icona sta sull'id: e' lo stesso nome che usa il backend,
-                    quindi non serve una tabella di conversione qui */}
-                <div className="picon">{isGraphics ? <Icon name="immagine" size={18} /> : <Icon name={p.id} size={18} />}</div>
-                <div className="ptesto">
-                  <div className="pname">{p.name}</div>
-                  {p.desc && <div className="pdesc">{p.desc}</div>}
-                </div>
-              </div>
-            ))}
-          </div>
-        ))}
-        {!items.length && <div className="hint" style={{ padding: 12 }}>No results.</div>}
-      </div>}
-
-      <div className="libfoot hint">{isGraphics ? 'graphics go on a track above the footage' : target}</div>
+          {dove && <div className="hint dove">{dove}</div>}
+        </>) : <div className="hint">Point at an item to preview it, double-click to apply it, or drag it onto a clip.</div>}
+      </div>
     </div>
   )
 }

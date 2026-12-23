@@ -118,12 +118,12 @@ function Avanzamento({ stato, onAnnulla }) {
       <div className="riga">
         <Icon name="attesa" className="spin" />
         <span>
-          {copia ? 'copying' : 'importing'} {stato.fatti}/{stato.file} files
+          {copia ? 'Copying' : 'Importing'} {stato.fatti}/{stato.file} files
           {copia && stato.byte > 0 && <> · {misura(stato.inviati)} of {misura(stato.byte)}
             {' '}· {misura(stato.inviati / sec)}/s</>}
         </span>
         <span className="spacer" />
-        {onAnnulla && <button className="sm" onClick={onAnnulla}>stop</button>}
+        {onAnnulla && <button className="sm" onClick={onAnnulla}>Stop</button>}
       </div>
       <div className="barra"><i style={{ width: `${Math.min(100, quota * 100).toFixed(1)}%` }} /></div>
       {stato.scartati.length > 0 && (
@@ -200,7 +200,7 @@ export default function MediaBin({
     ask({
       title: 'The media is in use',
       message: `${err.message}\n\nDeleting ${m.name} also removes those clips from the timeline.`,
-      ok: 'delete anyway', danger: true,
+      ok: 'Delete anyway', danger: true,
       onOk: () => run('remove_media', { media_id: m.id, force: true })
         .catch((e2) => setError(e2.message)),
     })
@@ -235,7 +235,7 @@ export default function MediaBin({
       }}
       onClick={() => apri(m)}
       onDoubleClick={() => accoda(m)}
-      title="click: open in the monitor · double-click: append to the timeline · drag: timeline or folder"
+      title="Click: open in the monitor · double-click: append to the timeline · drag: timeline or folder"
     >
       {/* finche' l'anteprima non e' arrivata resta l'icona: il riquadro ha
           comunque la sua misura, cosi' l'elenco non sobbalza quando arriva */}
@@ -263,9 +263,13 @@ export default function MediaBin({
 
   return (
     <div className="side">
-      <div className="section-title">
-        media
-        <span className="spacer" />
+      <div className="barra-pannello">
+        <div className="campo-cerca">
+          <Icon name="cerca" size={13} />
+          <input type="search" value={cerca} disabled={!project} onChange={(e) => setCerca(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setCerca('') }}
+            placeholder="Search names, notes, tags" aria-label="search media" />
+        </div>
         <button className="icon sm" disabled={!project} title="New folder"
           onClick={() => setNewFolder('')}><Icon name="cartellaPiu" size={14} /></button>
         <button className="icon sm" disabled={!project} title="Link files or folders without copying"
@@ -276,23 +280,16 @@ export default function MediaBin({
             e.target.value = ''
             if (files.length) onImport(files)
           }} />
-        <button className="icon sm" title="Import files from disk"
-          onClick={() => fileInput.current?.click()}><Icon name="piu" size={14} /></button>
+        <button title="Import files from disk"
+          onClick={() => fileInput.current?.click()}>Import</button>
       </div>
 
-      {tutti.length > 5 && (
-        <div className="cerca-media">
-          <input type="search" value={cerca} onChange={(e) => setCerca(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Escape') setCerca('') }}
-            placeholder="search names, notes, tags…" aria-label="search media" />
-        </div>
-      )}
       <div className={`medialist ${dragOver === '' ? 'droptarget' : ''}`} ref={listaRef}
         {...dropTarget('')}>
         {newFolder !== null && (
           <div className="folder">
             <Icon name="cartella" />
-            <input autoFocus value={newFolder} placeholder="folder name"
+            <input autoFocus value={newFolder} placeholder="Folder name"
               style={{ height: 20 }}
               onChange={(e) => setNewFolder(e.target.value)}
               onBlur={() => setNewFolder(null)}
@@ -335,7 +332,7 @@ export default function MediaBin({
         )}
         {project && !tutti.length && (
           <div className="hint" style={{ padding: 16, textAlign: 'center' }}>
-            No files.<br />Use <b>+</b> or drop videos here from the desktop.
+            No media yet.<br />Import files, or drop them here from the desktop.
           </div>
         )}
         {!project && (

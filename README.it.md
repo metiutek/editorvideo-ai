@@ -49,7 +49,7 @@ Qualcosa non va? `vedit doctor` dice cosa manca e come sistemarlo.
    per Reels/Shorts/TikTok, 1:1, 4:5… — e la qualità. Si cambia anche dopo dal pulsante del
    formato nella barra in alto.
 2. **Aggiungi il materiale**: trascina i file sulla finestra, oppure cerca sul web dalla
-   scheda **web** a sinistra e clicca *add* su una foto o un video.
+   scheda **web** a sinistra e clicca *Add* su una foto o un video.
 3. **Chiedi all'assistente** (pannello destro → *assistant*): la prima volta scegli un
    modello — se hai Claude Code installato non c'è niente da configurare. Poi scrivi cosa
    vuoi: *"fammi un video verticale di 30 secondi con queste clip, a tempo di musica, con
@@ -100,10 +100,10 @@ tutti dalle stesse operazioni.
 - [Avvio](#avvio)
 - [L'interfaccia, pannello per pannello](#linterfaccia-pannello-per-pannello)
   - [Media](#1-media-pannello-sinistro-scheda-media)
-  - [Libreria](#2-libreria-pannello-sinistro-scheda-libreria)
+  - [Effetti](#2-effetti-pannello-sinistro-scheda-effects)
   - [Monitor e anteprima](#3-monitor-e-anteprima-centro)
   - [Timeline e tracce](#4-timeline-e-tracce-in-basso)
-  - [Proprietà](#5-proprietà-pannello-destro-scheda-proprietà)
+  - [Inspector](#5-inspector-pannello-destro-scheda-inspector)
   - [Assistente](#6-assistente-pannello-destro-scheda-assistente)
   - [Esportare](#7-esportare)
 - [Scorciatoie da tastiera](#scorciatoie-da-tastiera)
@@ -308,7 +308,7 @@ vedit ui --port 9000 --no-browser            # su un'altra porta, senza aprire i
 
 Il primo progetto lo crei con **nuovo** nella barra in alto: scegli il file `.json` e il
 formato (16:9, 9:16 per reel e short, 1:1, 4:5, 21:9, …) con la qualità. Il formato si
-cambia anche dopo, dal pulsante del formato nella barra in alto. Il `.json` è il progetto:
+cambia anche dopo, dalla risoluzione nella barra di stato. Il `.json` è il progetto:
 i video restano dove sono, non vengono copiati.
 
 Un progetto nuovo parte con **una traccia video e una audio**. Ne aggiungi quante ne vuoi,
@@ -320,47 +320,54 @@ quando ti servono (vedi [Timeline e tracce](#4-timeline-e-tracce-in-basso)).
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│  barra: nuovo · apri · salva · ↶↷ · +video +audio +testo · esporta   │
+│ File Edit Clip Insert View Help      project        Publish [Export] │
 ├───────────────┬──────────────────────────────────┬───────────────────┤
-│ media         │  programma / sorgente            │ proprietà         │
-│ libreria      │  ┌────────────────────────────┐  │ assistente        │
-│               │  │      anteprima             │  │                   │
-│  (schede)     │  └────────────────────────────┘  │   (schede)        │
-│               │  ▶ ⏮  0:01.2/0:13.0  zoom tracce │                   │
+│ Media         │  Program / Source                │ Inspector         │
+│ Effects       │  ┌────────────────────────────┐  │ Assistant         │
+│ Web           │  │        monitor             │  │ Scopes            │
+│               │  └────────────────────────────┘  │ Mixer             │
+│  (tabs)       │  00:00:01:06   |< < ▶ > >|       │ Cover   (tabs)    │
 │               ├──────────────────────────────────┤                   │
+│               │  tools · snapping · zoom         │                   │
 │               │  timeline: V3 V2 V1 A1 …         │                   │
-└───────────────┴──────────────────────────────────┴───────────────────┘
+├───────────────┴──────────────────────────────────┴───────────────────┤
+│ 1920 × 1080 (16:9) · 30 fps · 48 kHz · clips and tracks              │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
-Le zone si ridimensionano trascinando i divisori tra loro; le misure restano salvate.
+Ogni comando sta nella **barra dei menu**, con la scorciatoia accanto. Le zone si ridimensionano trascinando i divisori tra loro; le misure restano salvate.
 
 ### 1. Media (pannello sinistro, scheda *media*)
 
-- **`+`** importa file *lasciandoli dove sono*; **importa cartella** prende una cartella
+- **Import** importa file *lasciandoli dove sono*; **importa cartella** prende una cartella
   intera con le sottocartelle (la scheda di una camera, un girato di centinaia di file).
 - **Trascinare file dal desktop** dentro la finestra li **copia** in `media/` accanto al
   progetto (il browser non passa il percorso di origine). La copia va a pezzi, con
   avanzamento e pulsante per fermarla, e riprende da dove era rimasta: trascinare di nuovo
-  gli stessi file non li ricopia. Per girati pesanti conviene `+`, che non copia niente.
-- **`📁+`** crea una cartella: è solo un'etichetta sul media, non sposta niente su disco.
+  gli stessi file non li ricopia. Per girati pesanti conviene **Import**, che non copia niente.
+- Il **pulsante con la cartella** crea una cartella: è solo un'etichetta sul media, non sposta niente su disco.
 - **Clic** su un media lo apre nel monitor *sorgente*; **doppio clic** lo accoda in timeline;
   **trascina** su una traccia per metterlo dove vuoi.
 
-### 2. Libreria (pannello sinistro, scheda *libreria*)
+### 2. Effetti (pannello sinistro, scheda *Effects*)
 
-Look, catene audio e transizioni già tarate, con un nome invece di venti parametri.
+Un albero solo, con la ricerca, di tutto ciò che si può applicare.
 
-| Scheda | Contenuto |
+| Cartella | Contenuto |
 |---|---|
-| **look** | Colore (cinema teal & orange, bianco e nero, caldo tramonto, sbiadito pellicola…), Stilizzati (VHS, sogno, censura), Ritocco (nitido, pulisci ripresa, vignettatura, stabilizza) |
-| **audio** | Voce (voce pulita, voce radiofonica), Effetti (telefono, sala grande, eco), Musica (musica sotto la voce, volume costante) |
-| **transizioni** | dissolvenza, iris, tendina e scorrimento nelle quattro direzioni |
+| **Video effects** | gli effetti divisi per lavoro: colore, sfocatura e nitidezza, riparazione, chiave, stile… |
+| **Looks** | catene già tarate: colore (cinema teal & orange, bianco e nero…), stilizzati, ritocco |
+| **Transitions** | dissolvenza, iris, tendina e scorrimento nelle quattro direzioni |
+| **Titles and graphics** | i blocchi animati, coi loro campi da compilare |
+| **Generators** | particelle, anche le tue |
+| **Audio effects**, **Audio presets** | effetti audio e catene per voce e musica |
 
-- **Clic** applica alla clip selezionata. Un look video senza clip selezionata va sul
-  **master**, cioè su tutto il video. In fondo al pannello c'è sempre scritto su cosa finirà.
-- **Trascina** un preset **sopra una clip** in timeline per applicarlo a quella.
-- Un preset è solo una catena di effetti: si annulla con **un solo** Ctrl+Z e resta tutto
-  regolabile dal pannello proprietà.
+- **Passa sopra** un effetto video per vederlo sul monitor; **clic** per leggere cosa fa;
+  **doppio clic** o **Apply** per applicarlo; oppure **trascinalo sopra una clip**.
+- Senza clip selezionata effetti video e look vanno sul **master**, cioè su tutto il video. In
+  fondo al pannello c'è sempre scritto dove finirà.
+- Un look è solo una catena di effetti: si annulla con **un solo** Ctrl+Z e resta tutto
+  regolabile dall'inspector.
 
 ### 3. Monitor e anteprima (centro)
 
@@ -369,7 +376,7 @@ Due schede: **programma** (la timeline) e **sorgente** (un media da solo).
 - Da fermo l'anteprima è il fotogramma **renderizzato da ffmpeg**, quindi identico al
   risultato finale, effetti compresi.
 - **▶** riproduce segmenti da 12s preparando il successivo in sottofondo. Il primo segmento
-  va atteso; premi **proxy** nella barra in alto per rendere tutto molto più rapido.
+  va atteso; *View → Build proxies* rende tutto molto più rapido.
 - Con una clip selezionata compare il **riquadro di trasformazione**: trascina l'immagine per
   spostarla, gli angoli per ridimensionarla.
 - Nel monitor *sorgente*: `[` e `]` segnano attacco e stacco, poi **inserisci** mette solo
@@ -379,19 +386,18 @@ Due schede: **programma** (la timeline) e **sorgente** (un media da solo).
 
 **Le tracce non hanno un numero fisso.** Un progetto nuovo ne ha una video e una audio; le
 altre si aggiungono con **`+ video`** / **`+ audio`** nella riga in fondo alla colonna dei
-nomi (accanto c'è il conteggio: `3 video · 1 audio`). Gli stessi pulsanti sono anche nella
-barra in alto.
+nomi (o dal menu *Insert*).
 
 Ogni traccia ha la sua testata:
 
 | Comando | Cosa fa |
 |---|---|
 | **nome** | doppio clic per rinominarla (`riprese`, `titoli`, `musica`…) |
-| **▲ ▼** | sposta la traccia. Per il video l'ordine **è** la sovrapposizione: più in alto = disegnata sopra |
-| **👁 / 🔊** | nasconde il video / silenzia l'audio |
+| **frecce** | sposta la traccia. Per il video l'ordine **è** la sovrapposizione: più in alto = disegnata sopra |
+| **occhio / altoparlante** | nasconde il video / silenzia l'audio |
 | **S** | *solo*: isola la traccia, le altre dello stesso tipo escono dal render |
-| **🔒** | blocca: protegge le clip da spostamenti, tagli, effetti ed eliminazioni. È anche l'unico modo di sbloccarla |
-| **✕** | elimina la traccia (chiede conferma se contiene clip) |
+| **lucchetto** | blocca: protegge le clip da spostamenti, tagli, effetti ed eliminazioni. È anche l'unico modo di sbloccarla |
+| **cestino** | elimina la traccia (chiede conferma se contiene clip) |
 | **cursore** | volume della traccia |
 
 Una traccia esclusa dal render si vede subito: corsia sbiadita e nome barrato. Una bloccata
@@ -404,20 +410,20 @@ Sulle clip:
 - aggancio automatico ai bordi delle altre clip e alla testina;
 - le clip video mostrano i fotogrammi, quelle audio la forma d'onda.
 
-Sotto la barra di trasporto ci sono due cursori: **zoom** (scala dei tempi) e **tracce**
+Nella barra sopra la timeline ci sono due cursori: **Zoom** (scala dei tempi) e **Tracks**
 (altezza). Abbassa l'altezza per tenerne una ventina sott'occhio: sotto una certa soglia
 sparisce solo il cursore del volume, i pulsanti restano tutti.
 
 > **Le tracce video servono a sovrapporre.** Un titolo sulla stessa traccia di una ripresa
 > ci sta, ma per un PiP, un logo o due riprese sovrapposte a piacere serve una traccia in più.
 
-### 5. Proprietà (pannello destro, scheda *proprietà*)
+### 5. Inspector (pannello destro, scheda *Inspector*)
 
-Con una clip selezionata: nome, inizio, durata, attacco, inquadratura, velocità e reverse,
-dissolvenze, transizione in uscita, posizione/scala/rotazione/opacità, audio (volume in dB,
-pan, dissolvenze), effetti.
+Sezioni richiudibili per la clip selezionata: trasformazione, fusione e livello, audio, effetti,
+dissolvenze e transizione, velocità, clip. Quelle chiuse restano chiuse. **Add effect** apre un
+elenco con la ricerca; gli effetti applicati stanno nell'ordine in cui lavorano.
 
-Il pulsante **◆** accanto a un parametro lo rende **animato**: compare l'editor dei keyframe,
+Il rombo accanto a un parametro lo rende **animato**: compare l'editor dei keyframe,
 con i tempi relativi all'inizio della clip.
 
 Senza selezione mostra il progetto: risoluzione, fps, sfondo, normalizzazione EBU R128 del
@@ -452,7 +458,7 @@ senza riavviare:
 Le chiavi restano su questo computer in `~/.vedit/llm.json`, mai nel file di progetto.
 
 **Indica i punti.** Sotto la casella del messaggio: **istante** (la testina), **tratto**
-(inizio, sposti, fine), **clip** (quella selezionata, oppure "chiedi" nelle sue proprietà),
+(inizio, sposti, fine), **clip** (quella selezionata, oppure "chiedi" nell'inspector),
 **area** (disegni un riquadro sull'inquadratura). Ognuno diventa una pastiglia numerata:
 scrivi «ingrandisci il titolo nel 2» e il modello riceve il riferimento con il fotogramma
 davanti — l'area segnata in rosso, e la sua posizione già convertita negli `x`/`y` di
@@ -574,7 +580,7 @@ del formato nella barra in alto, o `project_settings(format=...)` da MCP. La tim
 cambia il fotogramma; `--fill` taglia le clip invece di lasciare le bande.
 
 **Copertina.** La miniatura fatta a parte (un editor di immagini, un generatore, l'assistente)
-va nella scheda *cover*: intera nel formato del video e piccola accanto al titolo, come si vede
+va nella scheda *Cover*: intera nel formato del video e piccola accanto al titolo, come si vede
 in un feed, con un avviso se la proporzione non è quella del video o se è troppo piccola o
 troppo pesante per YouTube. *Make 6 from the video* crea opzioni di copertina dai fotogrammi
 più nitidi del montaggio, col tuo titolo sopra; clic per vederle a schermo intero, sceglierne
@@ -635,7 +641,7 @@ interpolazione di frame per lo slow motion.
 vividezza, bilanciamento del bianco (temperatura e tinta verde-magenta) e automatico,
 lift/gamma/gain per canale su ombre, mezzitoni e luci, livelli, rotazione della tonalità,
 correzione di una sola famiglia di colori (cielo più blu, erba meno gialla), curve, LUT
-`.cube`. **Scope** nella scheda *scope* dell'editor — waveform in IRE, parade RGB,
+`.cube`. **Scope** nella scheda *Scopes* dell'editor — waveform in IRE, parade RGB,
 vettorscopio, istogramma logaritmico — misurati sugli originali, non sui proxy (`scope_image`
 per l'agente). Ogni strumento colore ha un test che lo renderizza e controlla in che direzione si
 spostano i pixel.
@@ -692,7 +698,7 @@ trasparente e lascia vedere la ripresa sotto. L'orologio della pagina e' quello 
 animazioni e transizioni CSS, Web Animations, GSAP, `requestAnimationFrame` e `setTimeout`
 avanzano un fotogramma alla volta, oppure definisci `window.veditRender = t => …` e disegni
 tu ogni fotogramma. Nell'interfaccia la clip gira **dal vivo** in un iframe che segue la
-testina, e il sorgente si modifica nel pannello proprieta' mentre scorre. Al render Chromium
+testina, e il sorgente si modifica nell'inspector mentre scorre. Al render Chromium
 ripassa gli stessi fotogrammi e li cattura con l'alpha: quello che hai visto e' quello che
 esce.
 
@@ -710,7 +716,7 @@ surround**: si passa il progetto a 5.1 e si instrada ogni traccia (davanti, cent
 dialogo, dietro, tutto, LFE); il file esce a sei canali (AAC a bitrate doppio, Opus, PCM), un
 `.mp3` ripiega in stereo (`project_settings(audio_layout=...)`, `set_track(surround=...)`).
 
-**Voce dal testo** — `generate_voice` (o il pulsante *voice*) trasforma un testo in voce su
+**Voce dal testo** — `generate_voice` (o *Insert → Voiceover*) trasforma un testo in voce su
 una traccia audio `VO`: una battuta alla testina, o tante in una chiamata, ognuna dopo la
 precedente. Motori: **OpenAI** e qualunque servizio con la stessa forma `/audio/speech` —
 anche server locali come Kokoro-FastAPI o LocalAI —, **ElevenLabs**, **Google Gemini** (ritmo e
@@ -816,7 +822,7 @@ non si monta e non si genera niente. Il piano approvato si salva accanto al prog
 (anche partendo da un'immagine, per tenere lo stesso soggetto fra più scene) e lo importa.
 Servizi: OpenAI o qualunque servizio con la stessa forma di `/images/generations` (anche un
 server locale), e fal.ai per immagini e video (Kling, Veo, Seedance, MiniMax... i modelli li
-scegli tu). Le chiavi stanno in `~/.vedit/gen.json` — si danno nell'app (il pulsante *generate*, che serve anche a generare a mano) o con `vedit gen-setup fal --key …` — mai nel
+scegli tu). Le chiavi stanno in `~/.vedit/gen.json` — si danno nell'app (*Insert → Generated image or video*, che serve anche a generare a mano) o con `vedit gen-setup fal --key …` — mai nel
 progetto. Costa crediti, quindi non è mai una decisione dell'agente: l'editor chiede prima a te,
 e la stessa richiesta non si paga due volte (il file ha nome dalla sua impronta).
 

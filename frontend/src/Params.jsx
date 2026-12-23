@@ -4,16 +4,47 @@ import { EASINGS, isKf, sampleKf } from './util.js'
 import Grade from './Grade.jsx'
 import { EqGraph, PluginFile, PluginParams } from './AudioPro.jsx'
 
+/** "mask_width" -> "Mask width": i nomi dei parametri vengono dal backend. */
+export const etichetta = (s) => (typeof s === 'string'
+  ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : s)
+
+const chiuse = () => { try { return JSON.parse(localStorage.getItem('vedit.sezioni')) || [] } catch { return [] } }
+
+/**
+ * Sezione richiudibile delle proprieta'. Quelle chiuse restano chiuse anche
+ * cambiando clip: chi non tocca mai la velocita' non la vede ogni volta.
+ */
+export function Sezione({ titolo, azioni, children, className = '' }) {
+  const [aperta, setAperta] = useState(() => !chiuse().includes(titolo))
+  const commuta = () => {
+    const x = !aperta
+    setAperta(x)
+    try {
+      localStorage.setItem('vedit.sezioni', JSON.stringify(x ? chiuse().filter((t) => t !== titolo) : [...chiuse(), titolo]))
+    } catch { /* solo questa sessione */ }
+  }
+  return (
+    <section className={`group ${className} ${aperta ? '' : 'chiusa'}`}>
+      <h4>
+        <button className="sezione" aria-expanded={aperta} onClick={commuta}>
+          <Icon name={aperta ? 'giu' : 'destra'} size={12} />{titolo}</button>
+        {azioni}
+      </h4>
+      {aperta && <div className="sezione-corpo">{children}</div>}
+    </section>
+  )
+}
+
 /**
  * Riga del pannello proprieta'.
  *
  * ``onReset`` mette il pulsante per rimettere il valore di partenza: senza, per
  * disfare una prova bisogna ricordarsi il numero di prima e riscriverlo.
  */
-export function Row({ label, children, extra, onReset, modificato }) {
+export function Row({ label, children, extra, onReset, modificato, title }) {
   return (
-    <div className="row">
-      <label>{label}</label>
+    <div className="row" title={title}>
+      <label>{etichetta(label)}</label>
       <div>{children}</div>
       <div className="rowextra">
         {extra}
@@ -135,7 +166,7 @@ export function Text({ value, onChange, placeholder }) {
 export function Select({ value, onChange, options }) {
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)}>
-      {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      {options.map((o) => <option key={o} value={o}>{etichetta(o)}</option>)}
     </select>
   )
 }
@@ -145,7 +176,7 @@ export function Select({ value, onChange, options }) {
  * ``clipTime`` e' il tempo della testina relativo all'inizio della clip:
  * e' il riferimento dei keyframe, esattamente come nel backend.
  */
-export function Anim({ label, value, onChange, min, max, step, animatable, clipTime = 0, def }) {
+export function Anim({ label, title, value, onChange, min, max, step, animatable, clipTime = 0, def }) {
   const animated = isKf(value)
   const current = animated ? sampleKf(value, clipTime) : (Number(value) || 0)
   // "modificato" guarda il valore vero, non quello campionato: un parametro
@@ -173,7 +204,7 @@ export function Anim({ label, value, onChange, min, max, step, animatable, clipT
   return (
     <>
       <Row
-        label={label}
+        label={label} title={title}
         modificato={modificato}
         onReset={def != null ? () => onChange(def) : undefined}
         extra={animatable && (
@@ -196,7 +227,7 @@ export function Anim({ label, value, onChange, min, max, step, animatable, clipT
               <Num value={k.t} step={0.05} min={0} onChange={(v) => setKey(i, { t: v })} />
               <Num value={k.v} step={step || 0.01} min={min} max={max}
                 onChange={(v) => setKey(i, { v })} />
-              <select value={k.ease || 'linear'} title="easing towards the next one"
+              <select value={k.ease || 'linear'} title="Easing towards the next one"
                 onChange={(e) => setKey(i, { ease: e.target.value })}>
                 {EASINGS.map((x) => <option key={x} value={x}>{x}</option>)}
               </select>
@@ -208,7 +239,7 @@ export function Anim({ label, value, onChange, min, max, step, animatable, clipT
             </div>
           ))}
           <button style={{ width: '100%', height: 22, fontSize: 11 }} onClick={addKey}>
-            <Icon name="piu" size={12} />keyframe at the playhead
+            <Icon name="piu" size={12} />Keyframe at the playhead
           </button>
         </div>
       )}
@@ -228,7 +259,7 @@ export function EffectParams({ spec, params, onChange, clipTime }) {
       return <PluginParams key={p.name} file={params?.file} values={value} onChange={set} />
     }
     if (p.type === 'file' && spec.name === 'vst') {
-      return <Row key={p.name} label="plugin"><PluginFile value={value} onChange={set} /></Row>
+      return <Row key={p.name} label="Plugin"><PluginFile value={value} onChange={set} /></Row>
     }
     // il valore di partenza lo dichiara gia' il catalogo del backend: il tasto
     // per rimetterlo non ha bisogno di una tabella a parte

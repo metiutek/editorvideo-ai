@@ -4,6 +4,18 @@ Le voci più recenti stanno in cima.
 
 ## Non rilasciato
 
+### Interfaccia rifatta
+
+- **Barra dei menu** (File, Edit, Clip, Insert, View, Help) con le scorciatoie accanto, al posto della
+  fila di pulsanti; barra degli strumenti sopra la timeline e barra di stato in fondo.
+- **Browser degli effetti**: effetti, look, transizioni, titoli, particelle e audio in un albero solo,
+  divisi per lavoro da fare e con la ricerca. Clic per guardare, doppio clic, *Apply* o
+  trascinamento sulla clip per applicare. Prima gli effetti stavano solo nelle proprieta', a riquadri.
+- **Inspector** a sezioni richiudibili che ricordano se erano chiuse; "Add effect" con la ricerca.
+- **Aspetto**: grigi neutri che non falsano il colore del video, un accento solo, carattere di sistema
+  (niente piu' font da Google), timecode HH:MM:SS:FF, schermata iniziale con l'elenco dei progetti.
+- I parametri dei titoli si leggono in inglese anche nella UI.
+
 ### Aggiornare
 
 - **`vedit update`** (o `vedit upgrade`): con l'installazione dalla repo scarica le novita' e ricompila l'interfaccia

@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
 import useMediaAssets from './mediaAssets.js'
-import { clamp, fmt, isKf } from './util.js'
+import { clamp, fmt, isKf, timecode } from './util.js'
 
 // Larghezza della colonna con i nomi delle tracce. Deve restare uguale a
 // --tl-head in styles.css: righello, testina e clip si posizionano da qui.
@@ -14,7 +14,7 @@ const NESSUNA = []
 
 export default function Timeline({
   project, playhead, seek, pxPerSec, selected, setSelected, run, setError,
-  onPreset, onTransition, trackH = 72, ask, playing = false,
+  onPreset, onEffect, onTransition, trackH = 72, ask, playing = false,
   selezione = [], setSelezione, setPxPerSec, aggancio = true, tratto = null,
   onMenu, onMarker, comandi, tagliate = NESSUNA,
 }) {
@@ -291,7 +291,7 @@ export default function Timeline({
           // il bordo sinistro e' il taglio con la clip prima: si sposta quello
           const track = project.tracks.find((t) => t.id === d.trackId)
           const prima = track?.clips.find((c) => c.id !== d.id && Math.abs(c.end - d.start) < 1e-3)
-          if (!prima) { setDrag(null); setError('roll: no clip butted before this one'); return }
+          if (!prima) { setDrag(null); setError('Roll: no clip butted before this one'); return }
           manda('roll_edit', { clip_id: prima.id, delta: round(d.newStart - d.start) })
         }
       } else if (d.type === 'move' && d.gruppo.length > 1) {
@@ -471,10 +471,15 @@ export default function Timeline({
     }
   }, [playhead, pxPerSec, playing])
 
+  const fps = project?.settings?.fps || 30
+  // circa una tacca ogni 100px, sempre su un fotogramma intero
+  const step = useMemo(() => {
+    const target = 100 / pxPerSec
+    const steps = [...[1, 2, 5, 10, 15].map((n) => n / fps).filter((x) => x < 1),
+      1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
+    return steps.find((s) => s >= target) || 600
+  }, [pxPerSec, fps])
   const ticks = useMemo(() => {
-    const target = 90 / pxPerSec   // circa una tacca ogni 90px
-    const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
-    const step = steps.find((s) => s >= target) || 600
     const out = []
     // solo le tacche a schermo: da vicino, su un video lungo, sono migliaia
     const fine = Math.max(duration, 20) + step
@@ -482,7 +487,7 @@ export default function Timeline({
     const a = vista ? Math.min(fine, vista.b / pxPerSec) : fine
     for (let i = da; i * step <= a; i++) out.push(Math.round(i * step * 1000) / 1000)
     return out
-  }, [pxPerSec, duration, vista])
+  }, [pxPerSec, duration, vista, step])
 
   const mediaById = useMemo(
     () => Object.fromEntries((project?.media || []).map((m) => [m.id, m])),
@@ -554,7 +559,7 @@ export default function Timeline({
                     // copre quelle sotto, come i livelli di un programma di grafica
                     <span className={`strato ${lanes[0]?.id === track.id ? 'davanti' : ''}`}
                       title="Video tracks at the top cover the ones below">
-                      {lanes[0]?.id === track.id ? 'front' : track.id === lanes[nVideo - 1]?.id ? 'back' : ''}
+                      {lanes[0]?.id === track.id ? 'Front' : track.id === lanes[nVideo - 1]?.id ? 'Back' : ''}
                     </span>
                   )}
                   <button className="icon sm"
@@ -580,7 +585,7 @@ export default function Timeline({
                   <button className={`icon sm ${track.solo ? 'solo' : ''}`}
                     title={track.solo ? 'Solo on: click to turn it off' : 'Solo: isolate this track'}
                     onClick={() => set({ solo: !track.solo })}
-                    style={{ fontSize: 10, fontWeight: 700 }}>S</button>
+                    >S</button>
                   <button className={`icon sm ${track.locked ? 'lock' : ''}`}
                     title={track.locked ? 'Track locked: click to unlock'
                       : 'Lock: protects the clips from changes'}
@@ -598,7 +603,7 @@ export default function Timeline({
                         title: 'Delete the track?',
                         message: `${track.name || track.id} contains ${track.clips.length} clips. `
                           + 'They will be deleted together with the track.',
-                        ok: 'delete', danger: true,
+                        ok: 'Delete', danger: true,
                         onOk: () => run('remove_track', { track_id: track.id })
                           .catch((e) => setError(e.message)),
                       })
@@ -660,7 +665,7 @@ export default function Timeline({
                       sel={selezione.includes(clip.id)} tagliata={tagliate.includes(clip.id)}
                       gemella={!!clip.link && clip.link === linkSel && !selezione.includes(clip.id)}
                       startDrag={startDrag} onMenu={onMenu} setSelected={setSelected}
-                      onPreset={onPreset} onTransition={onTransition} />
+                      onPreset={onPreset} onEffect={onEffect} onTransition={onTransition} />
                   )
                 })}
 
@@ -671,7 +676,7 @@ export default function Timeline({
                     key={g.id}
                     className={`giunzione ${giunzione === g.id ? 'on' : ''}`}
                     style={{ left: g.t * pxPerSec }}
-                    title="drop a transition here"
+                    title="Drop a transition here"
                     onDragOver={(e) => {
                       if (!e.dataTransfer.types.includes('text/transition')) return
                       e.preventDefault()
@@ -709,20 +714,16 @@ export default function Timeline({
             <div className="track-head">
               <button onClick={() => run('add_track', { kind: 'video' })
                 .catch((e) => setError(e.message))} title="Add a video track">
-                <Icon name="piu" size={13} />video</button>
+                <Icon name="piu" size={12} />Video</button>
               <button onClick={() => run('add_track', { kind: 'audio' })
                 .catch((e) => setError(e.message))} title="Add an audio track">
-                <Icon name="piu" size={13} />audio</button>
-            </div>
-            <div className="lane addhint hint">
-              {project.tracks.filter((t) => t.kind === 'video').length} video ·{' '}
-              {project.tracks.filter((t) => t.kind === 'audio').length} audio
+                <Icon name="piu" size={12} />Audio</button>
             </div>
           </div>
       </>
     )
   }, [project, lanes, drag, assets, selezione, tagliate, legamiSel, linkSel, setSelected, pxPerSec, trackH,
-      renaming, mediaById, run, setError, onPreset, onTransition, ask, giunzione, giunzioni,
+      renaming, mediaById, run, setError, onPreset, onEffect, onTransition, ask, giunzione, giunzioni,
       shiftTrack, soloOn, startDrag, startRiquadro, timeAt, onMenu, vista])
 
   if (!project) return <div className="timeline" />
@@ -731,12 +732,12 @@ export default function Timeline({
     <div className={`timeline ${arrivaTransizione ? 'arriva-transizione' : ''}`}>
       <div className="tl-scroll" ref={scrollRef}>
         <div className="tl-inner" style={{ width }}>
-          <div className="ruler" style={{ width }} onPointerDown={scrub}>
+          <div className="ruler" style={{ width, '--passo': `${(step * pxPerSec) / 5}px` }} onPointerDown={scrub}>
             {/* copre le tacche che scorrerebbero sotto la colonna dei nomi */}
             <div className="corner" />
             {ticks.map((t) => (
               <div key={t} className="tick" style={{ left: HEAD + t * pxPerSec }}>
-                <span>{fmt(t)}</span>
+                <span>{timecode(t, fps)}</span>
               </div>
             ))}
             {tratto && (
@@ -777,7 +778,7 @@ export default function Timeline({
  */
 const ClipVista = memo(function ClipVista({
   clip, trackId, kind, locked, media, start, dur, inPoint, modo, pxPerSec, strip, peaks,
-  sel, tagliata, gemella, startDrag, onMenu, setSelected, onPreset, onTransition,
+  sel, tagliata, gemella, startDrag, onMenu, setSelected, onPreset, onEffect, onTransition,
 }) {
   const prendi = (tipo) => (e) => startDrag(e, { ...clip, trackId, kind, locked }, tipo)
   return (
@@ -802,17 +803,19 @@ const ClipVista = memo(function ClipVista({
       onDragOver={(e) => {
         // preset e transizioni dalla libreria si lasciano sulla clip
         const t = e.dataTransfer.types
-        if (t.includes('text/preset') || t.includes('text/transition')) {
+        if (['text/preset', 'text/effect', 'text/transition'].some((x) => t.includes(x))) {
           e.preventDefault(); e.stopPropagation()
         }
       }}
       onDrop={(e) => {
         const preset = e.dataTransfer.getData('text/preset')
         const trans = e.dataTransfer.getData('text/transition')
-        if (!preset && !trans) return
+        const effetto = e.dataTransfer.getData('text/effect')
+        if (!preset && !trans && !effetto) return
         e.preventDefault(); e.stopPropagation()
         setSelected(clip.id)
         if (preset) onPreset?.(preset, clip.id)
+        else if (effetto) onEffect?.(effetto, clip.id)
         else onTransition?.(trans, parseFloat(e.dataTransfer.getData('text/duration')) || 1, clip.id)
       }}
     >
@@ -845,7 +848,7 @@ const ClipVista = memo(function ClipVista({
       )}
       {clip.transition?.duration > 0 && (
         <div className="trans" style={{ width: clip.transition.duration * pxPerSec }}
-          title={`transition ${clip.transition.type}`}>
+          title={`Transition ${clip.transition.type}`}>
           {clip.transition.duration * pxPerSec > 46 ? TR_LABEL[clip.transition.type] || '⤫' : '⤫'}
         </div>
       )}
@@ -871,7 +874,7 @@ function Volume({ valore, onCambia }) {
   return (
     <input className="tvol" type="range" min="0" max="2" step="0.05" value={v} disabled={animato}
       aria-label="track volume"
-      title={animato ? 'The volume of this track is automated with keyframes' : `track volume ${Math.round(v * 100)}%`}
+      title={animato ? 'The volume of this track is automated with keyframes' : `Track volume ${Math.round(v * 100)}%`}
       onChange={(e) => setBozza(+e.target.value)}
       onPointerUp={conferma} onKeyUp={conferma} onBlur={conferma} />
   )

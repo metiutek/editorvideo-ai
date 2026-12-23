@@ -3,10 +3,10 @@ import { api } from './api.js'
 
 // review.SCOPI, con quello che serve sapere per leggerli
 const VISTE = [
-  ['waveform', 'waveform', 'Luminance from left to right as in the picture, in IRE: 0 black, 100 full white. Above 100 and below 0 detail is lost.'],
+  ['waveform', 'Waveform', 'Luminance from left to right as in the picture, in IRE: 0 black, 100 full white. Above 100 and below 0 detail is lost.'],
   ['parade', 'RGB parade', 'Red, green and blue side by side: on a neutral grey the three columns sit at the same height; the tallest one is the cast.'],
-  ['vectorscope', 'vectorscope', 'Hue (angle) and saturation (distance from the centre). Skin falls on the line between yellow and red; past the small boxes the colour is out of gamut.'],
-  ['histogram', 'histogram', 'How many pixels per level, on a log scale: piled at the edges means crushed blacks or clipped whites.'],
+  ['vectorscope', 'Vectorscope', 'Hue (angle) and saturation (distance from the centre). Skin falls on the line between yellow and red; past the small boxes the colour is out of gamut.'],
+  ['histogram', 'Histogram', 'How many pixels per level, on a log scale: piled at the edges means crushed blacks or clipped whites.'],
 ]
 
 /**
@@ -46,7 +46,7 @@ export default function Scopes({ project, playhead, playing, revision }) {
             {src && <img src={src} alt={info[1]} onLoad={() => setStato('')}
               style={vista === 'vectorscope' ? { maxWidth: 300 } : undefined}
               onError={() => setStato('scope not available for this frame')} />}
-            {playing && <div className="scopes-pausa">updates when paused</div>}
+            {playing && <div className="scopes-pausa">Updates when paused</div>}
           </div>
           {stato && <div className="hint errore">{stato}</div>}
           <div className="hint">{info[2]}</div>

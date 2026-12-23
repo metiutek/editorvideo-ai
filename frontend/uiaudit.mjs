@@ -124,7 +124,7 @@ const fail = (area, msg) => problems.push(`${area}: ${msg}`)
 // ------------------------------------------- 0. si parte dall'assistente
 // e' il cuore dell'app: senza una scelta salvata la scheda aperta a destra e' la chat
 const schedaAttiva = [...root.querySelectorAll('.tabs button.on')].map((b) => b.textContent.trim())
-if (!schedaAttiva.includes('assistant')) {
+if (!schedaAttiva.includes('Assistant')) {
   fail('pannello destro', `all'avvio e' aperta "${schedaAttiva.join(', ')}" invece dell'assistente`)
 }
 
@@ -284,9 +284,9 @@ setVal.call(area, 'bozza')
 area.dispatchEvent(new dom.window.Event('input', { bubbles: true })); await tick()
 const scheda = (nome) => [...root.querySelectorAll('.tabs.destra button')]
   .find((b) => b.textContent.trim() === nome)
-click(scheda('properties')); await tick()
+click(scheda('Inspector')); await tick()
 if (root.querySelector('.chat')?.style.display !== 'none') fail('pannello destro', 'la chat resta visibile sotto le proprieta\'')
-click(scheda('assistant')); await tick()
+click(scheda('Assistant')); await tick()
 if (root.querySelector('.chat textarea')?.value !== 'bozza') {
   fail('pannello destro', 'cambiando scheda si perde il testo scritto all\'assistente')
 }
@@ -300,14 +300,26 @@ key('Delete', { ctrlKey: true })
 key('Z', { ctrlKey: true, shiftKey: true })
 await tick()
 if (operazioni.slice(nOp).join() !== '/api/op/redo') fail('tastiera', 'Ctrl+Canc o Ctrl+Maiusc+Z')
-const proxy = root.querySelector('button[title^="Make low-resolution"]')
-click(proxy); await tick()
-if (proxy.disabled || root.querySelector('[role=alert]')?.textContent !== 'proxy test error') {
+const menu = (nome) => click([...root.querySelectorAll('.menubar-voce')].find((b) => b.textContent === nome))
+const voceMenu = (inizio) => [...root.querySelectorAll('.menubar .menu-voci button')].find((b) => b.textContent.startsWith(inizio))
+menu('View'); await tick()
+click(voceMenu('Build proxies')); await tick()
+if (voceMenu('Build proxies')) fail('menu', 'resta aperto dopo il comando')
+menu('View'); await tick()
+const proxy = voceMenu('Build proxies')
+if (!proxy || proxy.disabled || root.querySelector('[role=alert]')?.textContent !== 'proxy test error') {
   fail('proxy', 'un errore non permette di riprovare')
 }
+// frecce fra i menu, Esc chiude: la barra si usa anche senza mouse
+const invia = (k) => root.querySelector('.menubar').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true }))
+invia('ArrowRight'); await tick()
+if (!voceMenu('Keyboard shortcuts')) fail('menu', 'la freccia non passa al menu accanto')
+invia('Escape'); await tick()
+if (root.querySelector('.menubar .menu-voci')) fail('menu', 'Esc non chiude')
 click(root.querySelector('.toast button[title=Close]')); await tick()
 
-const open = [...root.querySelectorAll('.topbar button')].find((b) => b.textContent.trim() === 'open')
+menu('File'); await tick()
+const open = voceMenu('Open project')
 click(open); await tick()
 const crumb = root.querySelector('.dialog .percorso')
 const setInput = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set

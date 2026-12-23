@@ -155,6 +155,12 @@ Conseguenze pratiche quando modifichi qualcosa:
   `tests/test_mcp.py`;
 - **cambio alla UI** → `npm run build` (o `python scripts/setup.py --rebuild`), altrimenti il
   server continua a servire il `dist` vecchio;
+- **effetto nuovo nella UI** → una categoria in `frontend/src/effetti.js` (`CATEGORIE`), o finisce in
+  "Other"; `test-util.mjs` lo pretende. Il nome inglese dei parametri dei blocchi sta in `PARAMETRI`;
+- **aspetto della UI** → le regole stanno in testa a `styles.css`: grigi neutri, un accento solo,
+  angoli da 3px, niente ombre fuori da menu e finestre, etichette con l'iniziale maiuscola. Ogni
+  comando ha un posto nella barra dei menu (`BarraMenu.jsx`, voci in `App.jsx`), i pulsanti solo cio'
+  che si usa di continuo. Per provarla senza toccare l'editor aperto: `VEDIT_API=http://127.0.0.1:<porta> npm run dev`;
 - **scorciatoia o comando della UI** → una voce in `frontend/src/scorciatoie.js` (tasto, guida e menu
   leggono tutti da li') e una in `esegui` di `App.jsx`; `frontend/tasti.mjs` la prova montata;
 - **cambio al grafo** → `pytest -m slow` esegue i render reali: è lì che si scoprono le
@@ -333,8 +339,8 @@ con segnaposto `§nome§`, riempito da `_t`: le graffe del CSS e le f-string non
 d'accordo) e, se serve, un istante in `_VETRINA`; `tests/test_blocchi.py` lo compone con i
 default e, nei `slow`, lo fotografa in Chromium e controlla che l'uscita lo spenga.
 `python scripts/blocchi_galleria.py` rifa' `docs/blocchi/` (un'immagine per blocco, renderizzata
-davvero). La UI li legge da `/api/state` (`blocchi`): scheda *graphics* della libreria
-(`Library.jsx`), che manda `add_block` con solo i parametri cambiati.
+davvero). La UI li legge da `/api/state` (`blocchi`): cartella *Titles and graphics* del
+browser degli effetti (`Library.jsx`), che manda `add_block` con solo i parametri cambiati.
 
 **Movimenti di camera.** `moves.py` ha 16 ricette (`MOSSE`) che `Store.camera_move` applica con
 un solo `set_transform`: restituiscono i quattro campi (x, y, scala, rotazione; quelli non usati

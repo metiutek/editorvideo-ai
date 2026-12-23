@@ -3,8 +3,8 @@ import { api } from './api.js'
 import { Effects } from './Inspector.jsx'
 
 // model.SURROUND, con il nome che si legge
-const INSTRADA = [['front', 'front'], ['center', 'centre'], ['surround', 'rear'],
-  ['all', 'all'], ['lfe', 'LFE']]
+const INSTRADA = [['front', 'Front'], ['center', 'Centre'], ['surround', 'Rear'],
+  ['all', 'All'], ['lfe', 'LFE']]
 const DB_MIN = -60
 const DB_MAX = 6
 const SCALA = [6, 0, -6, -12, -24, -36, -48, -60]
@@ -55,10 +55,10 @@ export default function Mixer({ project, playhead, revision, run, setError, effe
       <div className="mixer-testa">
         <select value={surround ? '5.1' : 'stereo'} title="Channels of the mix and of the exported file"
           onChange={(e) => call('set_settings', { audio_layout: e.target.value })}>
-          <option value="stereo">stereo</option>
+          <option value="stereo">Stereo</option>
           <option value="5.1">5.1 surround</option>
         </select>
-        {misuro && <span className="hint">measuring…</span>}
+        {misuro && <span className="hint">Measuring…</span>}
       </div>
       <div className="mixer-canali">
         {tracce.map((t) => (
@@ -72,7 +72,7 @@ export default function Mixer({ project, playhead, revision, run, setError, effe
             instrada={surround ? t.surround || 'front' : null}
             onInstrada={(v) => call('set_track', { track_id: t.id, surround: v })} />
         ))}
-        <Canale nome="master" master env={livelli?.master} i={i}
+        <Canale nome="Master" master env={livelli?.master} i={i}
           volume={project.master?.volume ?? 1}
           onVolume={(v) => call('set_master_volume', { volume: v })} />
       </div>
@@ -106,7 +106,7 @@ function Canale({ nome, env, i, volume, muto, solo, onVolume, onMuto, onSolo, in
     <div className={`canale ${master ? 'master' : ''} ${muto ? 'muto' : ''}`}>
       <div className="canale-nome" title={nome}>{nome}</div>
       <div className="canale-corpo">
-        <div className="misuratore" title={`peak ${testoDb(picco)} dB · RMS ${testoDb(rms)} dB`}>
+        <div className="misuratore" title={`Peak ${testoDb(picco)} dB · RMS ${testoDb(rms)} dB`}>
           <div className="misuratore-rms" style={{ height: `${altezza(rms) * 100}%` }} />
           <div className="misuratore-picco" style={{ bottom: `${altezza(picco) * 100}%` }} />
           <div className={`misuratore-tenuta ${tenuta > -0.5 ? 'rosso' : ''}`}
@@ -115,18 +115,18 @@ function Canale({ nome, env, i, volume, muto, solo, onVolume, onMuto, onSolo, in
         </div>
         <input type="range" className="fader" min={DB_MIN} max={DB_MAX} step={0.5}
           value={mostrato} disabled={animato || (!env && !master)}
-          title={animato ? 'keyframed volume: change it from the track properties' : `${testoDb(mostrato)} dB`}
+          title={animato ? 'Keyframed volume: change it from the track properties' : `${testoDb(mostrato)} dB`}
           onChange={(e) => setBozza(+e.target.value)}
           onPointerUp={() => { if (bozza != null) { onVolume(+daDb(bozza).toFixed(4)); setBozza(null) } }}
           onKeyUp={() => { if (bozza != null) { onVolume(+daDb(bozza).toFixed(4)); setBozza(null) } }}
           onDoubleClick={() => { setBozza(null); onVolume(1) }} />
       </div>
       <div className="canale-db">{animato ? 'kf' : testoDb(mostrato)}</div>
-      <div className="canale-max" title="highest peak of the track">{env ? testoDb(env.max_db) : '—'}</div>
+      <div className="canale-max" title="Highest peak of the track">{env ? testoDb(env.max_db) : '—'}</div>
       {!master && (
         <div className="canale-tasti">
-          <button className={muto ? 'on' : ''} title="mute" onClick={onMuto}>M</button>
-          <button className={solo ? 'on' : ''} title="solo" onClick={onSolo}>S</button>
+          <button className={muto ? 'on' : ''} title="Mute" onClick={onMuto}>M</button>
+          <button className={solo ? 'on' : ''} title="Solo" onClick={onSolo}>S</button>
         </div>
       )}
       {!master && (

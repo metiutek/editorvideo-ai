@@ -53,7 +53,7 @@ export default function Generazione({ run, setError, flash, onClose }) {
       applicaStato(st)
       setChiave('')
       const ora = st.motori.find((x) => x.id === sid)
-      if (ora && !ora.pronto[tipo]) setError(ora.motivo?.[tipo] || 'the service is not ready')
+      if (ora && !ora.pronto[tipo]) setError(ora.motivo?.[tipo] || 'The service is not ready')
       return !!ora?.pronto[tipo]
     } catch (e) { setError(e.message); return false } finally { setLavoro('') }
   }
@@ -69,7 +69,7 @@ export default function Generazione({ run, setError, flash, onClose }) {
         modello: modello || null, duration: tipo === 'video' ? durata : null,
       })
       await run('import_media', { paths: [r.path], folder: 'generated' })
-      flash(r.cache ? 'already generated: imported again, nothing spent' : `${tipo} generated and imported`)
+      flash(r.cache ? 'Already generated: imported again, nothing spent' : `${tipo} generated and imported`)
       onClose()
     } catch (e) { setError(e.message) } finally { setLavoro('') }
   }
@@ -77,15 +77,15 @@ export default function Generazione({ run, setError, flash, onClose }) {
   return (
     <Modal title="Generate an image or a video" onClose={onClose}
       actions={<>
-        <button onClick={onClose}>cancel</button>
+        <button onClick={onClose}>Cancel</button>
         <button disabled={!stato || !!lavoro} onClick={salva} title="Keep the key and model without generating">
-          save settings
+          Save settings
         </button>
         <button className="primary" disabled={!stato || !prompt.trim() || !!lavoro} onClick={genera}>
-          <Icon name="immagine" />{lavoro || 'generate and import'}
+          <Icon name="immagine" />{lavoro || 'Generate and import'}
         </button>
       </>}>
-      {!stato ? <div className="hint">loading…</div> : (<>
+      {!stato ? <div className="hint">Loading…</div> : (<>
         <div className="provgrid">
           {stato.motori.map((x) => (
             <button key={x.id} className={`prov ${x.id === sid ? 'on' : ''}`} onClick={() => setSid(x.id)}>
@@ -100,18 +100,18 @@ export default function Generazione({ run, setError, flash, onClose }) {
             {m.chiave && (
               <label className="campo"><span>API key</span>
                 <input type="password" autoComplete="off" value={chiave}
-                  placeholder={m.ha_chiave ? 'saved' : 'paste the key here'}
+                  placeholder={m.ha_chiave ? 'Saved' : 'Paste the key here'}
                   onChange={(e) => setChiave(e.target.value)} />
               </label>
             )}
             {m.id === 'openai' && (
-              <label className="campo"><span>address</span>
+              <label className="campo"><span>Address</span>
                 <input value={indirizzo} placeholder="https://…/v1"
                   onChange={(e) => setIndirizzo(e.target.value)} />
               </label>
             )}
             <label className="campo"><span>{tipo} model</span>
-              <input value={modello} placeholder="default"
+              <input value={modello} placeholder="Default"
                 onChange={(e) => setModello(e.target.value)} />
             </label>
             {m.motivo?.[tipo] && <div className="hint warn">{m.motivo[tipo]}</div>}
@@ -131,7 +131,7 @@ export default function Generazione({ run, setError, flash, onClose }) {
             </select>
           )}
         </div>
-        <label className="campo"><span>what to generate</span>
+        <label className="campo"><span>What to generate</span>
           <textarea className="voce-testo" value={prompt} onChange={(e) => setPrompt(e.target.value)}
             placeholder="A lighthouse at dusk, waves breaking, warm light from the window…" />
         </label>

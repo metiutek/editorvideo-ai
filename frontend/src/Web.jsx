@@ -3,10 +3,10 @@ import { api } from './api.js'
 import Icon from './Icons.jsx'
 
 const TIPI = [
-  { id: 'images', nome: 'images' },
-  { id: 'videos', nome: 'videos' },
-  { id: 'web', nome: 'pages' },
-  { id: 'news', nome: 'news' },
+  { id: 'images', nome: 'Images' },
+  { id: 'videos', nome: 'Videos' },
+  { id: 'web', nome: 'Pages' },
+  { id: 'news', nome: 'News' },
 ]
 
 /**
@@ -45,7 +45,7 @@ export default function Web({ run, setError, flash }) {
       const { files, errori } = await api.scaricaWeb([url])
       await run('import_media', { paths: files, folder: 'web' })
       setPresi((p) => ({ ...p, [url]: 'done' }))
-      flash(errori?.length ? errori[0].errore : 'added to the media bin, folder "web"')
+      flash(errori?.length ? errori[0].errore : 'Added to the media bin, folder "web"')
     } catch (e) {
       setPresi((p) => { const n = { ...p }; delete n[url]; return n })
       setError(e.message)
@@ -63,7 +63,7 @@ export default function Web({ run, setError, flash }) {
   return (
     <div className="webpanel">
       <div className="webcerca">
-        <input value={query} placeholder="search the web…" onChange={(e) => setQuery(e.target.value)}
+        <input value={query} placeholder="Search the web…" onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && cerca()} />
         <button className="icon sm" title="Search" disabled={!query.trim() || cercando} onClick={() => cerca()}>
           <Icon name="cerca" size={14} />
@@ -78,8 +78,8 @@ export default function Web({ run, setError, flash }) {
             onClick={() => { setTipo(t.id); if (query.trim()) cerca(t.id) }}>{t.nome}</button>
         ))}
       </div>
-      {cercando && <div className="hint">searching…</div>}
-      {!cercando && risultati && !voci.length && <div className="hint">no results</div>}
+      {cercando && <div className="hint">Searching…</div>}
+      {!cercando && risultati && !voci.length && <div className="hint">No results</div>}
       {!risultati && !cercando && (
         <div className="hint">
           Find photos, videos and facts anywhere on the web. Downloaded files go next to the
@@ -105,7 +105,7 @@ export default function Web({ run, setError, flash }) {
                 <button className="ghost sm" disabled={!!st} onClick={() => prendi(r)}
                   title="Download and add to the media bin">
                   <Icon name={st === 'done' ? 'spunta' : 'piu'} size={13} />
-                  {st === 'loading' ? '…' : st === 'done' ? '' : 'add'}
+                  {st === 'loading' ? '…' : st === 'done' ? '' : 'Add'}
                 </button>
               )}
             </div>
@@ -125,7 +125,7 @@ function MotoreWeb({ stato, setError, onSalvato, onClose }) {
     .then(onSalvato).catch((e) => setError(e.message))
   return (
     <div className="webpanel provform">
-      <div className="section-title">search engine<span className="spacer" />
+      <div className="section-title">Search engine<span className="spacer" />
         <button className="icon sm" onClick={onClose}><Icon name="chiudi" size={14} /></button></div>
       <div className="provgrid">
         {(stato?.motori || []).map((x) => (
@@ -138,13 +138,13 @@ function MotoreWeb({ stato, setError, onSalvato, onClose }) {
       {m?.vuole_chiave && (
         <label className="campo"><span>API key</span>
           <input type="password" autoComplete="off" value={chiave}
-            placeholder={m.chiave ? 'saved' : 'paste the key here'} onChange={(e) => setChiave(e.target.value)} /></label>
+            placeholder={m.chiave ? 'Saved' : 'Paste the key here'} onChange={(e) => setChiave(e.target.value)} /></label>
       )}
       {m?.vuole_indirizzo && (
-        <label className="campo"><span>address</span>
+        <label className="campo"><span>Address</span>
           <input value={indirizzo} placeholder="https://searx.example.org" onChange={(e) => setIndirizzo(e.target.value)} /></label>
       )}
-      <div className="azioni"><button className="primary" onClick={salva}><Icon name="spunta" />use this</button></div>
+      <div className="azioni"><button className="primary" onClick={salva}><Icon name="spunta" />Use this</button></div>
       <div className="hint">Keys stay on this computer (~/.vedit/web.json).</div>
     </div>
   )

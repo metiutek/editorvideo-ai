@@ -172,13 +172,13 @@ export default function Chat({
   const nascosta = visibile ? undefined : { display: 'none' }
   // stato del modello non ancora arrivato: non e' "manca il modello"
   if (!available) {
-    return <div className="chat" style={nascosta}><div className="chatempty hint">connecting…</div></div>
+    return <div className="chat" style={nascosta}><div className="chatempty hint">Connecting…</div></div>
   }
   if (settings || !available.ok) {
     return (
       <div className="chat" style={nascosta}>
         <div className="section-title">
-          choose the model
+          Choose the model
           <span className="spacer" />
           {available?.ok && (
             <button className="icon sm" title="Back to the chat" onClick={() => setSettings(false)}>
@@ -306,7 +306,7 @@ export default function Chat({
         } else if (ev.type === 'stopped') {
           patch((m) => ({
             ...m, thinking: false,
-            tools: m.tools.map((t) => (t.state === 'run' ? { ...t, state: 'err', message: 'fermato' } : t)),
+            tools: m.tools.map((t) => (t.state === 'run' ? { ...t, state: 'err', message: 'Stopped' } : t)),
             note: 'Stopped. The changes already made stay: Ctrl+Z to undo them.',
           }))
         } else if (ev.type === 'error') {
@@ -360,7 +360,7 @@ export default function Chat({
         e.preventDefault(); e.stopPropagation(); setSopra(false)
         allega(e.dataTransfer.files)
       }}>
-      {sopra && <div className="chatdrop">drop to attach to the message</div>}
+      {sopra && <div className="chatdrop">Drop to attach to the message</div>}
       <div className="chattesta" ref={testaRef}>
       <div className="section-title">
         <button className={`modelpill ${menu === 'modello' ? 'on' : ''}`} aria-expanded={menu === 'modello'}
@@ -373,7 +373,7 @@ export default function Chat({
         <button className={`stilepill ${stile ? 'on' : ''} ${menu === 'stili' ? 'aperto' : ''}`}
           aria-expanded={menu === 'stili'} title="Editing style" onClick={() => setMenu(menu === 'stili' ? null : 'stili')}>
           <Icon name="libreria" size={13} />
-          {stili.find((s) => s.id === stile)?.nome || 'style'}
+          {stili.find((s) => s.id === stile)?.nome || 'Style'}
         </button>
         <button className="icon sm" onClick={() => { setMenu(null); setMemoriaAperta(true) }}
           title="Memory: what the assistant remembers for this project and across all your projects">
@@ -422,7 +422,7 @@ export default function Chat({
                 <b>{s.nome}</b><span>{s.breve}</span>
               </button>
             ))}
-            <div className="libgroup stiligruppo">your styles</div>
+            <div className="libgroup stiligruppo">Your styles</div>
             {stili.filter((s) => s.personale).map((s) => (
               <div key={s.id} className="stilemio">
                 <button className={`stilevoce ${stile === s.id ? 'on' : ''}`}
@@ -436,10 +436,10 @@ export default function Chat({
             ))}
             <button className="ghost stilenuovo"
               onClick={() => setEditStile({ nome: '', breve: '', guida: '', piano: 'vlog' })}>
-              <Icon name="piu" size={14} />create your own style
+              <Icon name="piu" size={14} />Create your own style
             </button>
             <button className="ghost stilenuovo" onClick={() => setImpara(true)}>
-              <Icon name="libreria" size={14} />learn a style from a video
+              <Icon name="libreria" size={14} />Learn a style from a video
             </button>
           </>)}
         </div>
@@ -451,20 +451,18 @@ export default function Chat({
       <div className="chatlog">
         {!turns.length && (
           <div className="chatempty">
-            <b>Just ask, the assistant edits for you.</b>
+            <div>Describe a change to the edit. Examples:</div>
             <div className="esempi">
-              {['cut the first 2 seconds of the first clip',
-                'put a dissolve between the two shots',
-                'make an animated lower third with my name',
-                'make the video more cinematic'].map((e) => (
+              {['Cut the first 2 seconds of the first clip',
+                'Put a dissolve between the two shots',
+                'Add a lower third with my name',
+                'Lower the music when someone speaks'].map((e) => (
                 <button key={e} className="esempio" onClick={() => setInput(e)}>{e}</button>
               ))}
             </div>
             <div className="hint">
-              Want to point at something precise? Use the buttons below: a moment, a range,
-              a clip, an area drawn on the frame, a file (also by dropping it here or pasting
-              a screenshot), a link or a folder. A link pasted on its own becomes a reference by
-              itself. Every change can be undone with Ctrl+Z.
+              Point at a moment, a clip, an area of the frame, a file or a link with the buttons
+              below. Every change can be undone with Ctrl+Z.
             </div>
           </div>
         )}
@@ -489,7 +487,7 @@ export default function Chat({
                   ? <div key={j} className="msginturno" title="Written while the assistant was working">{t.utente}</div>
                   : <Passo key={j} passo={t} project={project} />))}
                 {m.thinking && !m.text && (
-                  <div className="toolrow"><Icon size={13} name="attesa" className="spin" />thinking…</div>
+                  <div className="toolrow"><Icon size={13} name="attesa" className="spin" />Thinking…</div>
                 )}
                 {m.note && <div className="hint">{m.note}</div>}
                 {m.text}
@@ -529,10 +527,10 @@ export default function Chat({
           </div>
         )}
         <div className="rifbar">
-          <span className="hint">point at:</span>
+          <span className="hint">Point at:</span>
           <button className="chip" disabled={!project} title="The moment under the playhead"
             onClick={() => addRef({ kind: 'time', t: testina.current })}>
-            <Icon name={RIF_ICON.time} size={13} />moment</button>
+            <Icon name={RIF_ICON.time} size={13} />Moment</button>
           <button className={`chip ${tratto != null ? 'on' : ''}`} disabled={!project}
             title={tratto == null ? 'Mark the start, move the playhead, then mark the end'
               : 'Move the playhead to the end of the range and press again'}
@@ -542,38 +540,38 @@ export default function Chat({
               setTratto(null)
             }}>
             <Icon name={RIF_ICON.range} size={13} />
-            {tratto == null ? 'range' : `end (from ${fmt(tratto)})`}</button>
+            {tratto == null ? 'Range' : `End (from ${fmt(tratto)})`}</button>
           <button className="chip" disabled={!selected} title="The clip selected in the timeline"
             onClick={() => addRef({ kind: 'clip', id: selected })}>
-            <Icon name={RIF_ICON.clip} size={13} />clip</button>
+            <Icon name={RIF_ICON.clip} size={13} />Clip</button>
           <button className={`chip ${pickArea ? 'on' : ''}`} disabled={!project}
             title="Draw a box on the frame"
             onClick={() => setPickArea((v) => !v)}>
-            <Icon name={RIF_ICON.area} size={13} />{pickArea ? 'draw…' : 'area'}</button>
+            <Icon name={RIF_ICON.area} size={13} />{pickArea ? 'Draw…' : 'Area'}</button>
           <button className="chip" disabled={caricando > 0}
             title="Attach images, PDFs, text, video or audio (also by dropping them here or with Ctrl+V)"
             onClick={() => fileRef.current?.click()}>
-            <Icon name={RIF_ICON.file} size={13} />{caricando ? 'uploading…' : 'file'}</button>
+            <Icon name={RIF_ICON.file} size={13} />{caricando ? 'Uploading…' : 'File'}</button>
           <input ref={fileRef} type="file" multiple hidden aria-label="files to attach"
             onChange={(e) => { allega(e.target.files); e.target.value = '' }} />
           <button className={`chip ${linkAperto ? 'on' : ''}`} disabled={caricando > 0}
             title="A web page, an image, a video or an audio file from the internet"
             onClick={() => setLinkAperto((v) => !v)}>
-            <Icon name={RIF_ICON.link} size={13} />link</button>
+            <Icon name={RIF_ICON.link} size={13} />Link</button>
           <button className="chip" title="A folder on this computer: the assistant sees its files"
             onClick={() => setSceltaCartella(true)}>
-            <Icon name={RIF_ICON.folder} size={13} />folder</button>
+            <Icon name={RIF_ICON.folder} size={13} />Folder</button>
         </div>
         {linkAperto && (
           <div className="linkbar">
-            <input autoFocus value={linkTesto} placeholder="paste a link and press Enter"
+            <input autoFocus value={linkTesto} placeholder="Paste a link and press Enter"
               onChange={(e) => setLinkTesto(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') { e.preventDefault(); aggiungiLink(linkTesto) }
                 if (e.key === 'Escape') setLinkAperto(false)
               }} />
             <button className="chip" disabled={!linkTesto.trim() || caricando > 0}
-              onClick={() => aggiungiLink(linkTesto)}>{caricando ? 'reading…' : 'add'}</button>
+              onClick={() => aggiungiLink(linkTesto)}>{caricando ? 'Reading…' : 'Add'}</button>
           </div>
         )}
         {sceltaCartella && (
@@ -626,7 +624,7 @@ export default function Chat({
                 onMouseDown={(e) => { e.preventDefault(); completa(v) }}>
                 <b>/{v.name}</b>
                 <span>{v.description}</span>
-                {!v.locale && <small>skill</small>}
+                {!v.locale && <small>Skill</small>}
               </button>
             ))}
           </div>
@@ -634,8 +632,8 @@ export default function Chat({
         <div className="chatbar">
           <textarea
             rows={2} value={input}
-            placeholder={busy ? 'write to the assistant while it works… (Alt+Enter: queue for after)'
-              : refs.length ? 'what should change? (you can write "in 1", "at 2"…)' : 'ask for a change… (/ for commands and skills)'}
+            placeholder={busy ? 'Write to the assistant while it works… (Alt+Enter: queue for after)'
+              : refs.length ? 'What should change? (you can write "in 1", "at 2"…)' : 'Ask for a change… (/ for commands and skills)'}
             onChange={(e) => { setInput(e.target.value); setScelta(0); setMenuChiuso(false) }}
             onPaste={(e) => {
               // un'immagine copiata (uno screenshot) si incolla come allegato
@@ -720,16 +718,16 @@ function DomandaCard({ domanda, onRisposta }) {
               )
             })}
           </div>
-          <input className="altro" placeholder="other: write your answer" value={altro[i] || ''}
+          <input className="altro" placeholder="Other: write your answer" value={altro[i] || ''}
             onChange={(e) => setAltro((a) => ({ ...a, [i]: e.target.value }))}
             onKeyDown={(e) => { if (e.key === 'Enter' && pronta) invia() }} />
-          {d.multipla && <div className="hint">you can pick more than one</div>}
+          {d.multipla && <div className="hint">You can pick more than one</div>}
         </div>
       ))}
       <div className="domazioni">
         <button className="primary" disabled={!pronta} onClick={invia}>
-          <Icon name="invia" />answer</button>
-        <button className="ghost" onClick={() => onRisposta({ __annulla__: true })}>don't answer</button>
+          <Icon name="invia" />Answer</button>
+        <button className="ghost" onClick={() => onRisposta({ __annulla__: true })}>Don't answer</button>
       </div>
     </div>
   )
@@ -817,13 +815,13 @@ function ModelSettings({ available, setError, onSaved }) {
             <label className="campo">
               <span>API key</span>
               <input type="password" autoComplete="off" value={chiave}
-                placeholder={p.chiave ? `saved (${p.chiave})${p.chiave_da_ambiente ? ' from the environment' : ''}` : 'paste the key here'}
+                placeholder={p.chiave ? `Saved (${p.chiave})${p.chiave_da_ambiente ? ' from the environment' : ''}` : 'Paste the key here'}
                 onChange={(e) => setChiave(e.target.value)} />
             </label>
           )}
           {p.tipo === 'codex' ? (
             <label className="campo">
-              <span>model</span>
+              <span>Model</span>
               <select value={modello} onChange={(e) => setModello(e.target.value)}>
                 <option value="">Codex default</option>
                 {[...new Set([...p.modelli, modello])].filter(Boolean).map((m) =>
@@ -832,9 +830,9 @@ function ModelSettings({ available, setError, onSaved }) {
             </label>
           ) : (
             <label className="campo">
-              <span>model</span>
+              <span>Model</span>
               <input list={`modelli-${p.id}`} value={modello}
-                placeholder={p.tipo === 'claude_code' ? 'default model' : 'model name'}
+                placeholder={p.tipo === 'claude_code' ? 'Default model' : 'Model name'}
                 onChange={(e) => setModello(e.target.value)} />
               <datalist id={`modelli-${p.id}`}>
                 {p.modelli.filter(Boolean).map((m) => <option key={m} value={m} />)}
@@ -843,13 +841,13 @@ function ModelSettings({ available, setError, onSaved }) {
           )}
           {p.tipo === 'codex' && p.modelli.length <= 1 && (
             <label className="campo">
-              <span>custom model ID</span>
-              <input value={modello} placeholder="optional" onChange={(e) => setModello(e.target.value)} />
+              <span>Custom model ID</span>
+              <input value={modello} placeholder="Optional" onChange={(e) => setModello(e.target.value)} />
             </label>
           )}
           {p.indirizzo_modificabile && (
             <label className="campo">
-              <span>address</span>
+              <span>Address</span>
               <input value={indirizzo} placeholder="https://…/v1"
                 onChange={(e) => setIndirizzo(e.target.value)} />
             </label>
@@ -864,11 +862,11 @@ function ModelSettings({ available, setError, onSaved }) {
           {!p.pronto && p.motivo && <div className="hint warn">{p.motivo}</div>}
           <div className="azioni">
             <button className="primary" disabled={saving} onClick={save}>
-              <Icon name="spunta" />{saving ? 'saving…' : 'use this'}
+              <Icon name="spunta" />{saving ? 'Saving…' : 'Use this'}
             </button>
             {p.chiave && !p.chiave_da_ambiente && (
               <button className="ghost" onClick={() => { setChiave(''); api.setLlm({ provider: pid, chiave: '', attiva: false }).then(onSaved) }}>
-                forget the key
+                Forget the key
               </button>
             )}
           </div>
@@ -898,10 +896,10 @@ function MenuModello({ available, setError, onCambiato, onImpostazioni }) {
         {modelli.map((m) => (
           <button key={m || 'default'} className={`scelta ${(available.model || '') === m ? 'on' : ''}`}
             onClick={() => imposta({ modello: m })}>
-            {m || 'default'}
+            {m || 'Default'}
           </button>
         ))}
-        <input className="sceltalibera" placeholder="other model id" value={libero}
+        <input className="sceltalibera" placeholder="Other model id" value={libero}
           onChange={(e) => setLibero(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && libero.trim()) { imposta({ modello: libero.trim() }); setLibero('') } }} />
       </div>
@@ -909,7 +907,7 @@ function MenuModello({ available, setError, onCambiato, onImpostazioni }) {
         <div className="hint">Effort: how much it thinks before acting. A whole video wants high or more.</div>
         <div className="scelte">
           <button className={`scelta ${!available.sforzo ? 'on' : ''}`} onClick={() => imposta({ sforzo: '' })}>
-            default
+            Default
           </button>
           {available.sforzi.map((x) => (
             <button key={x} className={`scelta ${available.sforzo === x ? 'on' : ''}`}
@@ -920,7 +918,7 @@ function MenuModello({ available, setError, onCambiato, onImpostazioni }) {
         </div>
       </>)}
       <button className="ghost stilenuovo" onClick={onImpostazioni}>
-        <Icon name="ingranaggio" size={14} />all model settings
+        <Icon name="ingranaggio" size={14} />All model settings
       </button>
     </div>
   )
@@ -965,7 +963,7 @@ function Accesso({ codex, claudeCode, setError }) {
   }
   return (
     <div className="provform accesso">
-      <div className="section-title">what the assistant can use</div>
+      <div className="section-title">What the assistant can use</div>
       <div className="opzioni">
         {LIVELLI.map((l) => (
           <button key={l.id} className={`opzione ${st.accesso === l.id ? 'on' : ''}`}
@@ -1005,7 +1003,7 @@ function Accesso({ codex, claudeCode, setError }) {
           </div>
         ) : (
           <div className="azioni">
-            <button disabled={collegando} onClick={collega}>{collegando ? 'connecting…' : 'connect MCP servers now'}</button>
+            <button disabled={collegando} onClick={collega}>{collegando ? 'Connecting…' : 'Connect MCP servers now'}</button>
             <span className="hint">claude.ai connectors (Gmail, Drive…) only work with Claude Code.</span>
           </div>
         )}
@@ -1045,7 +1043,7 @@ function SkillMontaggio({ st, setSt, setError }) {
   const salva = () => esegui(() => api.creaSkill(nuova)).then((ok) => ok && setNuova(null))
   return (
     <>
-      <div className="section-title">editing skills</div>
+      <div className="section-title">Editing skills</div>
       <div className="hint">
         Your own ways of editing — a format, a channel's look, a workflow. The assistant follows one
         when a request matches it, at every access level and for MCP agents too.
@@ -1057,7 +1055,7 @@ function SkillMontaggio({ st, setSt, setError }) {
               <span className="snome">{x.name}</span>
               <small className="sdesc">{x.description}</small>
               {x.origin === 'vedit' && (
-                <button className="ghost icon" title="remove" disabled={occupato}
+                <button className="ghost icon" title="Remove" disabled={occupato}
                   onClick={() => esegui(() => api.eliminaSkill(x.name))}>
                   <Icon name="cestino" size={13} />
                 </button>
@@ -1071,40 +1069,40 @@ function SkillMontaggio({ st, setSt, setError }) {
           placeholder="GitHub link, .zip, .md or folder path"
           onChange={(e) => setSorgente(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') aggiungi() }} />
-        <button disabled={occupato || !sorgente.trim()} onClick={aggiungi}>{occupato ? 'adding…' : 'add'}</button>
+        <button disabled={occupato || !sorgente.trim()} onClick={aggiungi}>{occupato ? 'Adding…' : 'Add'}</button>
       </div>
       <div className="azioni">
-        <button className="ghost" disabled={occupato} onClick={() => fileRef.current?.click()}>upload .md / .zip</button>
+        <button className="ghost" disabled={occupato} onClick={() => fileRef.current?.click()}>Upload .md / .zip</button>
         <input ref={fileRef} type="file" accept=".md,.zip,.markdown,.txt" hidden onChange={carica}
           aria-label="skill file (.md or .zip)" />
         <button className="ghost" disabled={occupato}
           onClick={() => setNuova(nuova ? null : { name: '', description: '', instructions: '' })}>
-          <Icon name="piu" size={13} />write one
+          <Icon name="piu" size={13} />Write one
         </button>
         {esito && <span className="hint">{esito}</span>}
       </div>
       {nuova && (
         <div className="provform">
           <label className="campo">
-            <span>name</span>
+            <span>Name</span>
             <input value={nuova.name} placeholder="travel-reel"
               onChange={(e) => setNuova({ ...nuova, name: e.target.value })} />
           </label>
           <label className="campo">
-            <span>when to use it</span>
-            <input value={nuova.description} placeholder="vertical travel reels for my channel"
+            <span>When to use it</span>
+            <input value={nuova.description} placeholder="Vertical travel reels for my channel"
               onChange={(e) => setNuova({ ...nuova, description: e.target.value })} />
           </label>
           <label className="campo">
-            <span>how to edit</span>
+            <span>How to edit</span>
             <textarea className="memoria-testo" value={nuova.instructions} spellCheck={false}
               placeholder={'- 9:16, 20-30 seconds\n- open on the best shot, cut on the beat\n- warm look, captions at the bottom'}
               onChange={(e) => setNuova({ ...nuova, instructions: e.target.value })} />
           </label>
           <div className="azioni">
             <button className="primary" disabled={occupato || !nuova.name.trim() || !nuova.description.trim() || !nuova.instructions.trim()}
-              onClick={salva}><Icon name="spunta" />save skill</button>
-            <button className="ghost" onClick={() => setNuova(null)}>cancel</button>
+              onClick={salva}><Icon name="spunta" />Save skill</button>
+            <button className="ghost" onClick={() => setNuova(null)}>Cancel</button>
           </div>
         </div>
       )}
@@ -1140,17 +1138,17 @@ function EditorMemoria({ setError, onClose, progetto }) {
   return (
     <Modal title="Memory" onClose={onClose}
       actions={<>
-        <button onClick={onClose}>cancel</button>
+        <button onClick={onClose}>Cancel</button>
         <button className="primary" disabled={testo === null || saving || testo === letto} onClick={salva}>
-          {saving ? 'saving…' : 'save'}</button>
+          {saving ? 'Saving…' : 'Save'}</button>
       </>}>
       <div className="tabs memoria-tabs">
         <button className={scope === 'project' ? 'on' : ''} disabled={!progetto || (fermo && scope !== 'project')}
           title={!progetto ? 'Open a project first' : fermo ? 'Save or cancel the changes first' : 'Only this video'}
-          onClick={() => setScope('project')}>this project</button>
+          onClick={() => setScope('project')}>This project</button>
         <button className={scope === 'all' ? 'on' : ''} disabled={fermo && scope !== 'all'}
           title={fermo ? 'Save or cancel the changes first' : 'Every project'}
-          onClick={() => setScope('all')}>all projects</button>
+          onClick={() => setScope('all')}>All projects</button>
       </div>
       <div className="hint" style={{ marginBottom: 8 }}>
         {scope === 'project'
@@ -1214,24 +1212,24 @@ function ImparaStile({ setError, onClose, onImparato }) {
         Give an edited video you like: vedit measures its pace, cuts on the beat, transitions,
         zooms and punch-ins, colour and format, and turns them into a style the assistant follows.
       </div>
-      <label>video link or file path
+      <label>Video link or file path
         <input value={fonte} disabled={!!lavoro} autoFocus
           placeholder="https://youtube.com/shorts/… or C:\videos\reference.mp4"
           onChange={(e) => setFonte(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') daFonte() }} />
       </label>
-      <label>style name (optional)
+      <label>Style name (optional)
         <input value={nome} disabled={!!lavoro} placeholder="e.g. Like my favourite channel"
           onChange={(e) => setNome(e.target.value)} />
       </label>
       {lavoro && <div className="hint">{lavoro} it can take a minute.</div>}
       <div className="editorstile-azioni">
-        <button className="ghost" disabled={!!lavoro} onClick={() => fileRef.current?.click()}>upload a video</button>
+        <button className="ghost" disabled={!!lavoro} onClick={() => fileRef.current?.click()}>Upload a video</button>
         <input ref={fileRef} type="file" accept="video/*" hidden onChange={carica}
           aria-label="reference video" />
         <span className="spacer" />
-        <button className="ghost" disabled={!!lavoro} onClick={onClose}>cancel</button>
-        <button className="primary" disabled={!!lavoro || !fonte.trim()} onClick={daFonte}>learn</button>
+        <button className="ghost" disabled={!!lavoro} onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={!!lavoro || !fonte.trim()} onClick={daFonte}>Learn</button>
       </div>
     </div>
   )
@@ -1250,9 +1248,9 @@ function EditorStile({ stile, setError, onClose, onSalvato, onEliminato }) {
   return (
     <div className="editorstile">
       <b>{f.id ? 'Edit style' : 'New style'}</b>
-      <label>name<input value={f.nome} onChange={set('nome')} placeholder="e.g. My channel" autoFocus /></label>
-      <label>in short<input value={f.breve} onChange={set('breve')} placeholder="one line describing it (optional)" /></label>
-      <label>how the assistant should edit
+      <label>Name<input value={f.nome} onChange={set('nome')} placeholder="e.g. My channel" autoFocus /></label>
+      <label>In short<input value={f.breve} onChange={set('breve')} placeholder="One line describing it (optional)" /></label>
+      <label>How the assistant should edit
         <textarea rows={14} value={f.guida} onChange={set('guida')} maxLength={MAX_GUIDA}
           placeholder={'Write it as you would tell an editor. E.g.:\n'
             + 'Always open with the strongest line. Cuts of 1-2 s, never dissolves. '
@@ -1261,7 +1259,7 @@ function EditorStile({ stile, setError, onClose, onSalvato, onEliminato }) {
         <span className={`hint ${f.guida.length > MAX_GUIDA * 0.9 ? 'warn' : ''}`}>
           {f.guida.length.toLocaleString()} / {MAX_GUIDA.toLocaleString()} characters</span>
       </label>
-      <label>base pace
+      <label>Base pace
         <select value={f.piano} onChange={set('piano')}>
           {PIANI.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
@@ -1271,12 +1269,12 @@ function EditorStile({ stile, setError, onClose, onSalvato, onEliminato }) {
         {f.id && (
           <button className="ghost danger" onClick={() => api.eliminaStile(f.id)
             .then((r) => onEliminato(r, f.id)).catch((e) => setError(e.message))}>
-            <Icon name="cestino" size={13} />delete</button>
+            <Icon name="cestino" size={13} />Delete</button>
         )}
         <span className="spacer" />
-        <button className="ghost" onClick={onClose}>cancel</button>
+        <button className="ghost" onClick={onClose}>Cancel</button>
         <button className="primary" disabled={salvo || !f.nome.trim() || !f.guida.trim()} onClick={salva}>
-          save and use</button>
+          Save and use</button>
       </div>
     </div>
   )

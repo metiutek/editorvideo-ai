@@ -39,14 +39,14 @@ export function MenuProgetto({ path, name, raccolte, onApri, onChiudi, onFatto, 
         <Icon name="altro" size={15} /></button>
       {aperto && (
         <div className="menu-voci" role="menu">
-          {onApri && voce('apri', 'open', onApri)}
-          {voce('testo', 'rename…', () => setFinestra('rinomina'))}
-          {voce('copia', 'duplicate', () => api.duplicaProgetto(path)
+          {onApri && voce('apri', 'Open', onApri)}
+          {voce('testo', 'Rename…', () => setFinestra('rinomina'))}
+          {voce('copia', 'Duplicate', () => api.duplicaProgetto(path)
             .then(fatto('duplica', (r) => `duplicated as «${r.name}»`)).catch(errore))}
-          {voce('raccolta', 'move to…', () => setFinestra('sposta'))}
-          {onChiudi && voce('chiudi', 'close project', onChiudi)}
+          {voce('raccolta', 'Move to…', () => setFinestra('sposta'))}
+          {onChiudi && voce('chiudi', 'Close project', onChiudi)}
           <span className="menu-sep" />
-          {voce('cestino', 'delete', () => setFinestra('elimina'), 'danger')}
+          {voce('cestino', 'Delete', () => setFinestra('elimina'), 'danger')}
         </div>
       )}
       {finestra === 'rinomina' && (
@@ -61,7 +61,7 @@ export function MenuProgetto({ path, name, raccolte, onApri, onChiudi, onFatto, 
             .catch(errore)} />
       )}
       {finestra === 'elimina' && (
-        <Confirm title="Delete the project" danger ok="move to trash" onClose={() => setFinestra(null)}
+        <Confirm title="Delete the project" danger ok="Move to trash" onClose={() => setFinestra(null)}
           message={<>Move «{name}» to the trash? The media files stay on disk. You can restore it
             from the trash for 30 days.</>}
           onOk={() => api.eliminaProgetto(path)
@@ -78,10 +78,10 @@ function RinominaProgetto({ nome, onClose, onRinomina }) {
   return (
     <Modal narrow title="Rename the project" onClose={onClose}
       actions={<>
-        <button onClick={onClose}>cancel</button>
-        <button className="primary" disabled={!ok} onClick={vai}>rename</button>
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={!ok} onClick={vai}>Rename</button>
       </>}>
-      <div className="row"><label>name</label>
+      <div className="row"><label>Name</label>
         <input value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && vai()}
           onFocus={(e) => e.target.select()} /><span /></div>
       <div className="hint" style={{ marginTop: 8 }}>The file and its folder follow the name when they can.</div>
@@ -95,8 +95,8 @@ function SpostaProgetto({ path, nome, raccolte, onClose, onSposta }) {
   const vai = (dove) => { onSposta(dove); onClose() }
   return (
     <Modal narrow title={`Move «${nome}»`} onClose={onClose}
-      actions={<button onClick={onClose}>cancel</button>}>
-      <div className="hint" style={{ marginBottom: 8 }}>into a collection: it gets its memory and references</div>
+      actions={<button onClick={onClose}>Cancel</button>}>
+      <div className="hint" style={{ marginBottom: 8 }}>Into a collection: it gets its memory and references</div>
       <div className="sposta-elenco">
         {(raccolte || []).map((c) => {
           const dentro = path.startsWith(c.path + (c.path.includes('\\') ? '\\' : '/'))
@@ -104,14 +104,14 @@ function SpostaProgetto({ path, nome, raccolte, onClose, onSposta }) {
             <button key={c.path} className="ghost recente" disabled={dentro} title={c.path}
               onClick={() => vai({ raccolta: c.path })}>
               <Icon name="raccolta" size={14} /><span className="nome">{c.name}</span>
-              {dentro && <span className="hint">already here</span>}
+              {dentro && <span className="hint">Already here</span>}
             </button>
           )
         })}
         {!raccolte?.length && <div className="hint">No collections yet.</div>}
       </div>
       <button style={{ marginTop: 10 }} onClick={() => setSfoglia(true)}>
-        <Icon name="cartella" size={14} />to a folder…</button>
+        <Icon name="cartella" size={14} />To a folder…</button>
       {sfoglia && (
         <FileBrowser title="Move to folder" cartella memoria="sposta" onClose={() => setSfoglia(false)}
           onPick={([p]) => vai({ cartella: p })} />
@@ -133,9 +133,9 @@ export function Cestino({ onClose, onFatto, setError, flash }) {
     <Modal title="Trash" onClose={onClose}
       actions={<>
         <button className="ghost danger" disabled={!voci?.length} onClick={() => setSvuota(true)}>
-          <Icon name="cestino" size={14} />empty the trash</button>
+          <Icon name="cestino" size={14} />Empty the trash</button>
         <span className="spacer" />
-        <button onClick={onClose}>close</button>
+        <button onClick={onClose}>Close</button>
       </>}>
       <div className="hint" style={{ marginBottom: 8 }}>
         Deleted projects stay here for 30 days. Their media files were never touched.
@@ -150,7 +150,7 @@ export function Cestino({ onClose, onFatto, setError, flash }) {
               onClick={() => api.ripristina(v.id).then((r) => {
                 onFatto?.(r, 'ripristina'); flash?.(`«${r.name}» restored`); ricarica()
               }).catch((e) => setError(e.message))}>
-              <Icon name="ripristina" size={14} />restore</button>
+              <Icon name="ripristina" size={14} />Restore</button>
             <button className="icon sm danger" title="Delete forever"
               onClick={() => api.svuotaCestino(v.id).then(ricarica).catch((e) => setError(e.message))}>
               <Icon name="chiudi" size={13} /></button>
@@ -159,7 +159,7 @@ export function Cestino({ onClose, onFatto, setError, flash }) {
         {voci && !voci.length && <div className="hint">The trash is empty.</div>}
       </div>
       {svuota && (
-        <Confirm title="Empty the trash" danger ok="delete forever" onClose={() => setSvuota(false)}
+        <Confirm title="Empty the trash" danger ok="Delete forever" onClose={() => setSvuota(false)}
           message={`Delete ${voci.length} project${voci.length === 1 ? '' : 's'} forever? This cannot be undone.`}
           onOk={() => api.svuotaCestino().then(ricarica).catch((e) => setError(e.message))} />
       )}

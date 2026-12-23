@@ -242,7 +242,7 @@ await prova('il cursore dello zoom non ruba lo spazio e la S', async () => {
 await prova('tasto destro: menu con le voci, che eseguono', async () => {
   clip('c3').dispatchEvent(new W.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))
   await pausa()
-  const voce = [...root.querySelectorAll('.contestuale button')].find((b) => b.textContent.startsWith('duplicate'))
+  const voce = [...root.querySelectorAll('.contestuale button')].find((b) => b.textContent.startsWith('Duplicate'))
   if (!voce) return 'menu assente'
   voce.click(); await pausa()
   return ultima('duplicate_clips', (a) => a.clip_ids.join() === 'c3') && !root.querySelector('.contestuale')

@@ -106,7 +106,7 @@ export function EqGraph({ bands, onChange }) {
           </circle>
         ))}
       </svg>
-      <div className="hint">drag the points; the scroll wheel on a point widens or narrows the band</div>
+      <div className="hint">Drag the points; the scroll wheel on a point widens or narrows the band</div>
       <div className="eqbande">
         {lista.map((b, i) => (
           <div key={i} className="eqbanda">
@@ -117,21 +117,21 @@ export function EqGraph({ bands, onChange }) {
               onChange={(e) => cambia(i, { type: e.target.value })}>
               {TIPI.map(([v, l, d]) => <option key={v} value={v} title={d}>{l}</option>)}
             </select>
-            <input type="number" value={Math.round(b.freq)} min={20} max={20000} title="frequency (Hz)"
+            <input type="number" value={Math.round(b.freq)} min={20} max={20000} title="Frequency (Hz)"
               onChange={(e) => cambia(i, { freq: Math.max(20, Math.min(20000, +e.target.value || 20)) })} />
-            <input type="number" value={b.gain ?? 0} step={0.5} min={-24} max={24} title="gain (dB)"
+            <input type="number" value={b.gain ?? 0} step={0.5} min={-24} max={24} title="Gain (dB)"
               disabled={!conGuadagno(b.type)}
               onChange={(e) => cambia(i, { gain: Math.max(-24, Math.min(24, +e.target.value || 0)) })} />
-            <input type="number" value={b.q ?? 1} step={0.1} min={0.1} max={18} title="width (Q)"
+            <input type="number" value={b.q ?? 1} step={0.1} min={0.1} max={18} title="Width (Q)"
               onChange={(e) => cambia(i, { q: Math.max(0.1, Math.min(18, +e.target.value || 1)) })} />
             <button className="icon sm" title="Remove the band"
               onClick={() => onChange(lista.filter((_, j) => j !== i))}><Icon name="chiudi" size={12} /></button>
           </div>
         ))}
-        <div className="eqintesta"><span>type</span><span>Hz</span><span>dB</span><span>Q</span></div>
+        <div className="eqintesta"><span>Type</span><span>Hz</span><span>dB</span><span>Q</span></div>
         <button className="chip" disabled={lista.length >= 10}
           onClick={() => onChange([...lista, { type: 'peak', freq: 1000, gain: 0, q: 1, on: true }])}>
-          <Icon name="piu" size={12} />add band</button>
+          <Icon name="piu" size={12} />Add band</button>
       </div>
     </div>
   )
@@ -145,11 +145,11 @@ export function PluginFile({ value, onChange }) {
   return (
     <div className="pluginfile">
       <select value={noto ? value : ''} onChange={(e) => e.target.value && onChange(e.target.value)}>
-        <option value="">{installati == null ? 'looking for plugins…' : installati.length
-          ? 'choose an installed plugin' : 'no VST3 plugins found'}</option>
+        <option value="">{installati == null ? 'Looking for plugins…' : installati.length
+          ? 'Choose an installed plugin' : 'No VST3 plugins found'}</option>
         {(installati || []).map((p) => <option key={p.path} value={p.path}>{p.nome}</option>)}
       </select>
-      <input value={value || ''} placeholder="or the path of the .vst3 file"
+      <input value={value || ''} placeholder="Or the path of the .vst3 file"
         onChange={(e) => onChange(e.target.value)} />
     </div>
   )
@@ -169,9 +169,9 @@ export function PluginParams({ file, values, onChange }) {
     api.pluginParams(file).then(setInfo).catch((e) => setErrore(e.message))
   }, [file])
 
-  if (!file) return <div className="hint">choose a plugin to see its parameters</div>
+  if (!file) return <div className="hint">Choose a plugin to see its parameters</div>
   if (errore) return <div className="hint warn">{errore}</div>
-  if (!info) return <div className="hint">reading the plugin's parameters…</div>
+  if (!info) return <div className="hint">Reading the plugin's parameters…</div>
 
   const vals = { ...(values || {}), ...bozza }
   const filtro = cerca.trim().toLowerCase()
@@ -186,7 +186,7 @@ export function PluginParams({ file, values, onChange }) {
     <div className="pluginparams">
       <div className="pluginnome"><Icon name="audio" size={13} />{info.nome}
         <span className="hint">{info.parametri.length} parametri</span></div>
-      <input className="cerca" placeholder="search a parameter" value={cerca}
+      <input className="cerca" placeholder="Search a parameter" value={cerca}
         onChange={(e) => setCerca(e.target.value)} />
       {visibili.map((p) => {
         const v = vals[p.nome] ?? p.valore
@@ -224,7 +224,7 @@ export function PluginParams({ file, values, onChange }) {
         )
       })}
       {!tutti && !filtro && lista.length > 12 && (
-        <button className="chip" onClick={() => setTutti(true)}>show all ({lista.length})</button>
+        <button className="chip" onClick={() => setTutti(true)}>Show all ({lista.length})</button>
       )}
     </div>
   )

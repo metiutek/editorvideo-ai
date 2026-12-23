@@ -13,8 +13,8 @@ export function GuidaTasti({ onClose }) {
   const gruppi = [...new Set(voci.map((c) => c.gruppo))]
   return (
     <Modal wide title="Keyboard shortcuts" onClose={onClose}
-      actions={<button onClick={onClose}>close</button>}>
-      <input value={q} placeholder="search a command or a key…" aria-label="search shortcuts"
+      actions={<button onClick={onClose}>Close</button>}>
+      <input value={q} placeholder="Search a command or a key…" aria-label="search shortcuts"
         onChange={(e) => setQ(e.target.value)} />
       <div className="guida-tasti">
         {gruppi.map((g) => (
@@ -106,12 +106,12 @@ export function NotaMarker({ marker, onSalva, onElimina, onClose }) {
   return (
     <Modal narrow title="Marker" onClose={onClose}
       actions={<>
-        <button className="danger" onClick={() => { onElimina(); onClose() }}><Icon name="cestino" />delete</button>
+        <button className="danger" onClick={() => { onElimina(); onClose() }}><Icon name="cestino" />Delete</button>
         <span className="spacer" />
-        <button onClick={onClose}>cancel</button>
-        <button className="primary" onClick={salva}>save</button>
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" onClick={salva}>Save</button>
       </>}>
-      <input value={nota} placeholder="what to remember here" aria-label="marker note"
+      <input value={nota} placeholder="What to remember here" aria-label="marker note"
         onChange={(e) => setNota(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') salva() }} />
     </Modal>
   )

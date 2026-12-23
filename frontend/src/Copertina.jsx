@@ -100,14 +100,14 @@ ${q}${nota}`,
       <div className="copertina-crea-riga">
         <button className="ghost" disabled={caricando > 0} onClick={() => fileRef.current?.click()}
           title="Images from your computer: you can also drop or paste them here">
-          <Icon name="graffetta" size={14} />images</button>
+          <Icon name="graffetta" size={14} />Images</button>
         {immagini.length > 0 && (
           <button className="ghost" onClick={comeOpzioni} title="Use the images as they are, as cover options">
-            <Icon name="piu" size={14} />as options</button>
+            <Icon name="piu" size={14} />As options</button>
         )}
         <button className="primary" disabled={!testo.trim() || caricando > 0} onClick={invia}
           title="The assistant makes the covers (Ctrl+Enter)">
-          <Icon name="invia" size={14} />ask the assistant</button>
+          <Icon name="invia" size={14} />Ask the assistant</button>
       </div>
       <input ref={fileRef} type="file" accept="image/*" multiple hidden
         onChange={(e) => { carica(e.target.files); e.target.value = '' }} />
@@ -145,10 +145,10 @@ function SchermoIntero({ opzioni, indice, scelta, onIndice, onScegli, onClose })
             <Icon name="destra" size={16} /></button>
         )}
         {path === scelta
-          ? <span className="copertina-scelta-tag"><Icon name="spunta" size={14} />chosen</span>
+          ? <span className="copertina-scelta-tag"><Icon name="spunta" size={14} />Chosen</span>
           : <button className="primary" onClick={() => onScegli(path)}>
-            <Icon name="spunta" size={14} />use this one</button>}
-        <Scarica path={path} label="download" />
+            <Icon name="spunta" size={14} />Use this one</button>}
+        <Scarica path={path} label="Download" />
         <button className="icon" title="Close (Esc)" onClick={onClose}><Icon name="chiudi" size={16} /></button>
       </div>
     </div>,
@@ -206,7 +206,7 @@ export default function Copertina({ project, revision, run, applyState, setError
   return (
     <div className="copertina">
       <div className="section-title">
-        cover
+        Cover
         <span className="spacer" />
         {cover && (<>
           <button className="icon sm" title="Full screen" onClick={() => setIntera(Math.max(0, opzioni.indexOf(cover)))}>
@@ -230,10 +230,10 @@ export default function Copertina({ project, revision, run, applyState, setError
         <button className="copertina-grande" style={{ aspectRatio: `${w} / ${h}` }}
           title="Full screen" onClick={() => setIntera(Math.max(0, opzioni.indexOf(cover)))}>
           {src ? <img src={src} alt="cover" />
-            : <span className="hint">{info?.missing ? 'the file is gone: choose it again' : 'loading…'}</span>}
+            : <span className="hint">{info?.missing ? 'The file is gone: choose it again' : 'Loading…'}</span>}
         </button>
 
-        <div className="hint copertina-dove">{verticale ? 'in a feed of shorts' : 'in a feed of videos'}</div>
+        <div className="hint copertina-dove">{verticale ? 'In a feed of shorts' : 'In a feed of videos'}</div>
         <div className={`copertina-feed ${verticale ? 'verticale' : ''}`}>
           <div className="copertina-mini" style={{ aspectRatio: verticale ? '9 / 16' : '16 / 9' }}>
             {src && <img src={src} alt="" />}
@@ -255,7 +255,7 @@ export default function Copertina({ project, revision, run, applyState, setError
       </>)}
 
       {opzioni.length > 0 && (<>
-        <div className="section-title">options <span className="hint">{opzioni.length}</span></div>
+        <div className="section-title">Options <span className="hint">{opzioni.length}</span></div>
         <div className={`copertina-opzioni ${verticale ? 'verticale' : ''}`}>
           {opzioni.map((p, i) => (
             <div key={p} className={`copertina-opzione ${p === cover ? 'on' : ''}`}>
@@ -266,8 +266,8 @@ export default function Copertina({ project, revision, run, applyState, setError
               </button>
               <div className="copertina-opzione-barra">
                 {p === cover
-                  ? <span className="hint">chosen</span>
-                  : <button className="ghost" onClick={() => scegli(p)}>use</button>}
+                  ? <span className="hint">Chosen</span>
+                  : <button className="ghost" onClick={() => scegli(p)}>Use</button>}
                 <span className="spacer" />
                 <Scarica path={p} />
                 <button className="icon sm" title="Remove from the options (the file stays)"
@@ -279,25 +279,25 @@ export default function Copertina({ project, revision, run, applyState, setError
         </div>
       </>)}
 
-      <div className="section-title">ask for a cover</div>
+      <div className="section-title">Ask for a cover</div>
       <Chiedi cover={cover} run={run} setError={setError} onChiedi={onChiedi} />
 
-      <div className="section-title">make options</div>
+      <div className="section-title">Make options</div>
       <div className="copertina-crea">
-        <label className="hint" htmlFor="copertina-titolo">title on the cover (optional)</label>
+        <label className="hint" htmlFor="copertina-titolo">Title on the cover (optional)</label>
         <input id="copertina-titolo" value={titolo} placeholder="e.g. I tried it for 30 days"
           onChange={(e) => setTitolo(e.target.value)} />
         <div className="copertina-crea-riga">
-          <label className="hint" htmlFor="copertina-quante">how many</label>
+          <label className="hint" htmlFor="copertina-quante">How many</label>
           <input id="copertina-quante" type="number" min={1} max={12} value={quante}
             onChange={(e) => setQuante(Math.max(1, Math.min(12, Number(e.target.value) || 1)))} />
           <button className="primary" disabled={lavoro || vuota} onClick={crea}
             title={vuota ? 'The timeline is empty' : 'The sharpest, most colorful frame of each part of the edit'}>
             <Icon name={lavoro ? 'attesa' : 'immagine'} size={14} />
-            {lavoro ? 'making…' : `make ${quante} from the video`}</button>
+            {lavoro ? 'Making…' : `Make ${quante} from the video`}</button>
         </div>
         <button className="ghost" onClick={() => setSfoglia(true)}>
-          <Icon name="piu" size={14} />add images made elsewhere</button>
+          <Icon name="piu" size={14} />Add images made elsewhere</button>
       </div>
 
       {intera !== null && opzioni[intera] && (

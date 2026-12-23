@@ -1,12 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
-import { Anim, Check, EffectParams, Num, Row, Select, Text } from './Params.jsx'
+import { Anim, Check, EffectParams, Num, Row, Select, Sezione, Text, etichetta } from './Params.jsx'
+import { corrisponde, perCategoria } from './effetti.js'
 import { EditorParticelle, PARTICELLE, parametriParticelle } from './Particelle.jsx'
 import { FORMATI_VIDEO, formatoDi, natura } from './util.js'
 
 // come la clip si fonde con le tracce sotto (model.BLEND_MODES)
 const BLEND = ['normal', 'screen', 'add', 'multiply', 'overlay', 'softlight', 'hardlight',
   'darken', 'lighten', 'difference', 'exclusion', 'dodge', 'burn']
+
+// il tipo di clip, a parole
+const TIPI = { media: 'Media', text: 'Title', color: 'Solid', html: 'Graphic', adjust: 'Adjustment layer' }
 
 /** Pannello proprieta': clip selezionata, oppure progetto e master. */
 export default function Inspector({
@@ -33,137 +37,120 @@ function ClipPanel({ clip, effects, transitions, project, playhead, call, onProv
   // si mostra solo quello che la clip produce davvero nel render
   const ha = natura(clip, project)
 
+  const azzera = (fn) => (
+    <button className="icon sm azzera" title="Reset every value" onClick={fn}><Icon name="annulla" size={12} /></button>
+  )
+
   return (
     <>
-      <div className="section-title">
-        {clip.name || clip.type}
-        <span className="hint">{clip.type}</span>
+      <div className="clip-testa">
+        <i className={`tinta ${ha.video ? clip.type : 'audio'}`} />
+        <b title={clip.name || clip.type}>{clip.name || clip.type}</b>
+        <span className="hint">{TIPI[clip.type] || clip.type}</span>
         <span className="spacer" />
         {onRif && (
-          <button className="chip" title="Add this clip as a reference in the chat"
-            onClick={() => onRif(clip.id)}>
-            <Icon name="assistente" size={13} />ask
-          </button>
+          <button className="icon sm" title="Ask the assistant about this clip" onClick={() => onRif(clip.id)}>
+            <Icon name="assistente" size={14} /></button>
         )}
       </div>
-
-      <div className="group">
-        <h4>clip</h4>
-        <Row label="name"><Text value={clip.name} onChange={(v) => set({ name: v })} /></Row>
-        <Row label="start"><Num value={clip.start} step={0.05}
-          onChange={(v) => call('move_clip', { clip_id: clip.id, start: v })} /></Row>
-        <Row label="duration"><Num value={clip.duration} step={0.05} min={0.05}
-          onChange={(v) => set({ duration: v })} /></Row>
-        {clip.type === 'media' && (
-          <Row label="in point"><Num value={clip.in ?? 0} step={0.05} min={0}
-            onChange={(v) => set({ in_: v })} /></Row>
-        )}
-        <Row label="enabled"><Check value={clip.enabled !== false} onChange={(v) => set({ enabled: v })} /></Row>
-        {clip.type === 'media' && ha.video && (
-          <Row label="fit"><Select value={clip.fit || 'contain'} onChange={(v) => set({ fit: v })}
-            options={['contain', 'cover', 'stretch', 'none']} /></Row>
-        )}
-        {(ha.video || clip.type !== 'media') && (
-          <Row label="blend"><Select value={clip.blend || 'normal'} onChange={(v) => set({ blend: v })}
-            options={BLEND} /></Row>
-        )}
-        {clip.type === 'color' && (
-          <Row label="colour"><Text value={clip.color} onChange={(v) => set({ color: v })} /></Row>
-        )}
-        {clip.type === 'media' && ha.video && (
-          <div className="hint">
-            contain: all visible · cover: fills by cropping · none: original size
-          </div>
-        )}
-      </div>
-
-      {clip.type === 'media' && (
-        <div className="group">
-          <h4>speed</h4>
-          <Row label="factor">
-            <Num value={clip.speed ?? 1} min={0.01} max={100} step={0.05}
-              onChange={(v) => call('set_speed', { clip_id: clip.id, speed: v })} />
-          </Row>
-          <Row label="reverse">
-            <Check value={!!clip.reverse}
-              onChange={(v) => call('set_reverse', { clip_id: clip.id, reverse: v })} />
-          </Row>
-          <div className="hint">2 = double speed, 0.5 = slow motion</div>
-        </div>
-      )}
-
-      {ha.video && (<>
-      <div className="group">
-        <h4>fades</h4>
-        <Row label="in"><Num value={clip.fade_in || 0} min={0} step={0.05}
-          onChange={(v) => call('set_fades', { clip_id: clip.id, fade_in: v })} /></Row>
-        <Row label="out"><Num value={clip.fade_out || 0} min={0} step={0.05}
-          onChange={(v) => call('set_fades', { clip_id: clip.id, fade_out: v })} /></Row>
-      </div>
-
-      <Livello clip={clip} project={project} call={call} />
-
-      <TransitionPanel clip={clip} transitions={transitions} project={project} call={call} />
-
-      <div className="group">
-        <h4>
-          position and scale
-          <button className="icon sm azzera" title="Reset every value"
-            onClick={() => call('set_transform',
-              { clip_id: clip.id, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 })}>
-            <Icon name="annulla" size={12} />
-          </button>
-        </h4>
-        {['x', 'y', 'scale', 'rotation', 'opacity'].map((k) => (
-          <Anim key={k} label={k} value={tr[k] ?? (k === 'scale' || k === 'opacity' ? 1 : 0)}
-            clipTime={clipTime} animatable def={k === 'scale' || k === 'opacity' ? 1 : 0}
-            min={k === 'opacity' ? 0 : undefined} max={k === 'opacity' ? 1 : undefined}
-            step={k === 'x' || k === 'y' || k === 'rotation' ? 1 : 0.05}
-            onChange={(v) => call('set_transform', { clip_id: clip.id, [k]: v })} />
-        ))}
-        <div className="hint">x/y in pixels from the centre, negative y goes up</div>
-      </div>
-      </>)}
 
       {clip.type === 'text' && <TextPanel clip={clip} call={call} onRitocco={onRitocco} />}
-      {clip.type === 'html' && parametriParticelle(clip.html) && <ParticellePanel clip={clip} call={call} />}
-      {clip.type === 'html' && <HtmlPanel clip={clip} call={call} />}
 
-      {clip.link && (
-      <div className="group">
-        <h4>linked</h4>
-        <div className="hint">video and audio of the same shot: they move, split and get
-          deleted together. Unlink them to move the audio on its own (J/L cut).</div>
-        <button className="btn" onClick={() => call('unlink_clip', { clip_id: clip.id })}>unlink audio and video</button>
-      </div>
+      {ha.video && (
+        <Sezione titolo="Transform" azioni={azzera(() => call('set_transform',
+          { clip_id: clip.id, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }))}>
+          {['x', 'y', 'scale', 'rotation'].map((k) => (
+            <Anim key={k} label={{ x: 'Position X', y: 'Position Y' }[k] || k} value={tr[k] ?? (k === 'scale' ? 1 : 0)}
+              title={{ x: 'Pixels from the centre', y: 'Pixels from the centre: negative goes up' }[k]}
+              clipTime={clipTime} animatable def={k === 'scale' ? 1 : 0} step={k === 'scale' ? 0.05 : 1}
+              onChange={(v) => call('set_transform', { clip_id: clip.id, [k]: v })} />
+          ))}
+          {clip.type === 'media' && (
+            <Row label="Fit" title="Contain: all visible. Cover: fills the frame by cropping. None: original size">
+              <Select value={clip.fit || 'contain'} onChange={(v) => set({ fit: v })}
+                options={['contain', 'cover', 'stretch', 'none']} /></Row>
+          )}
+        </Sezione>
       )}
 
+      {(ha.video || clip.type !== 'media') && (
+        <Sezione titolo="Compositing">
+          {ha.video && (
+            <Anim label="Opacity" value={tr.opacity ?? 1} clipTime={clipTime} animatable def={1} min={0} max={1} step={0.05}
+              onChange={(v) => call('set_transform', { clip_id: clip.id, opacity: v })} />
+          )}
+          <Row label="Blend mode"><Select value={clip.blend || 'normal'} onChange={(v) => set({ blend: v })}
+            options={BLEND} /></Row>
+          {clip.type === 'color' && (
+            <Row label="Colour"><Text value={clip.color} onChange={(v) => set({ color: v })} /></Row>
+          )}
+          {ha.video && <Livello clip={clip} project={project} call={call} />}
+        </Sezione>
+      )}
+
+      {clip.type === 'html' && parametriParticelle(clip.html) && <ParticellePanel clip={clip} call={call} />}
+
       {ha.audio && (
-      <div className="group">
-        <h4>
-          audio
-          <button className="icon sm azzera" title="Reset every value"
-            onClick={() => call('set_audio',
-              { clip_id: clip.id, gain_db: 0, mute: false, pan: 0, fade_in: 0, fade_out: 0 })}>
-            <Icon name="annulla" size={12} />
-          </button>
-        </h4>
-        <Anim label="volume dB" value={au.gain_db ?? 0} clipTime={clipTime} animatable
-          def={0} min={-60} max={24} step={0.5}
-          onChange={(v) => call('set_audio', { clip_id: clip.id, gain_db: v })} />
-        <Row label="mute"><Check value={!!au.mute}
-          onChange={(v) => call('set_audio', { clip_id: clip.id, mute: v })} /></Row>
-        <Row label="pan"><Num value={au.pan ?? 0} min={-1} max={1} step={0.1}
-          onChange={(v) => call('set_audio', { clip_id: clip.id, pan: v })} /></Row>
-        <Row label="fade in"><Num value={au.fade_in ?? 0} min={0} step={0.05}
-          onChange={(v) => call('set_audio', { clip_id: clip.id, fade_in: v })} /></Row>
-        <Row label="fade out"><Num value={au.fade_out ?? 0} min={0} step={0.05}
-          onChange={(v) => call('set_audio', { clip_id: clip.id, fade_out: v })} /></Row>
-      </div>
+        <Sezione titolo="Audio" azioni={azzera(() => call('set_audio',
+          { clip_id: clip.id, gain_db: 0, mute: false, pan: 0, fade_in: 0, fade_out: 0 }))}>
+          <Anim label="Volume (dB)" value={au.gain_db ?? 0} clipTime={clipTime} animatable
+            def={0} min={-60} max={24} step={0.5}
+            onChange={(v) => call('set_audio', { clip_id: clip.id, gain_db: v })} />
+          <Row label="Pan"><Num value={au.pan ?? 0} min={-1} max={1} step={0.1}
+            onChange={(v) => call('set_audio', { clip_id: clip.id, pan: v })} /></Row>
+          <Row label="Fade in"><Num value={au.fade_in ?? 0} min={0} step={0.05}
+            onChange={(v) => call('set_audio', { clip_id: clip.id, fade_in: v })} /></Row>
+          <Row label="Fade out"><Num value={au.fade_out ?? 0} min={0} step={0.05}
+            onChange={(v) => call('set_audio', { clip_id: clip.id, fade_out: v })} /></Row>
+          <Row label="Mute"><Check value={!!au.mute}
+            onChange={(v) => call('set_audio', { clip_id: clip.id, mute: v })} /></Row>
+        </Sezione>
       )}
 
       <Effects target={clip.id} list={clip.effects || []} effects={effects}
         clipTime={clipTime} call={call} onProva={onProva} ha={ha} />
+
+      {ha.video && (
+        <Sezione titolo="Fades and transition">
+          <Row label="Fade in"><Num value={clip.fade_in || 0} min={0} step={0.05}
+            onChange={(v) => call('set_fades', { clip_id: clip.id, fade_in: v })} /></Row>
+          <Row label="Fade out"><Num value={clip.fade_out || 0} min={0} step={0.05}
+            onChange={(v) => call('set_fades', { clip_id: clip.id, fade_out: v })} /></Row>
+          <TransitionPanel clip={clip} transitions={transitions} project={project} call={call} />
+        </Sezione>
+      )}
+
+      {clip.type === 'media' && (
+        <Sezione titolo="Speed">
+          <Row label="Speed" title="2 is double speed, 0.5 is slow motion">
+            <Num value={clip.speed ?? 1} min={0.01} max={100} step={0.05}
+              onChange={(v) => call('set_speed', { clip_id: clip.id, speed: v })} />
+          </Row>
+          <Row label="Reverse">
+            <Check value={!!clip.reverse}
+              onChange={(v) => call('set_reverse', { clip_id: clip.id, reverse: v })} />
+          </Row>
+        </Sezione>
+      )}
+
+      <Sezione titolo="Clip">
+        <Row label="Name"><Text value={clip.name} onChange={(v) => set({ name: v })} /></Row>
+        <Row label="Start (s)"><Num value={clip.start} step={0.05}
+          onChange={(v) => call('move_clip', { clip_id: clip.id, start: v })} /></Row>
+        <Row label="Duration (s)"><Num value={clip.duration} step={0.05} min={0.05}
+          onChange={(v) => set({ duration: v })} /></Row>
+        {clip.type === 'media' && (
+          <Row label="Source in (s)"><Num value={clip.in ?? 0} step={0.05} min={0}
+            onChange={(v) => set({ in_: v })} /></Row>
+        )}
+        <Row label="Enabled"><Check value={clip.enabled !== false} onChange={(v) => set({ enabled: v })} /></Row>
+        {clip.link && (
+          <button className="largo" title="Picture and sound of this shot move, split and get deleted together. Unlink them for J and L cuts"
+            onClick={() => call('unlink_clip', { clip_id: clip.id })}>Unlink picture and sound</button>
+        )}
+      </Sezione>
+
+      {clip.type === 'html' && <HtmlPanel clip={clip} call={call} />}
     </>
   )
 }
@@ -188,35 +175,25 @@ function Livello({ clip, project, call }) {
       && c.start < fine - 1e-3 && c.start + c.duration > clip.start + 1e-3)
     .map((c) => `${c.name || c.type} (${t.name || t.id})`))
   const muovi = (direction) => call('move_layer', { clip_id: clip.id, direction })
-  const dove = video.length === 1 ? 'only video track'
-    : i === video.length - 1 ? 'in front of everything' : i === 0 ? 'at the back, behind everything' : `layer ${i + 1} of ${video.length}`
+  const dove = video.length === 1 ? '' : i === video.length - 1 ? 'front' : i === 0 ? 'back' : `${i + 1} of ${video.length}`
   return (
-    <div className="group">
-      <h4>front / back</h4>
-      <div className="livello">
-        <div className="pila" title="The video tracks: the top one is in front">
-          {video.map((t, k) => <i key={t.id} className={k === i ? 'qui' : ''} />)}
+    <>
+      <Row label="Layer">
+        <div className="livello">
+          <span title="The top video track is in front"><b>{video[i].name || video[i].id}</b> {dove}</span>
+          <button className="icon sm" onClick={() => muovi('up')} title="Bring forward: move to the track above (creates one if needed)">
+            <Icon name="su" size={13} /></button>
+          <button className="icon sm" disabled={i === 0} onClick={() => muovi('down')} title="Send backward: move to the track below">
+            <Icon name="giu" size={13} /></button>
         </div>
-        <div className="dove">
-          <b>{video[i].name || video[i].id}</b> · {dove}
-          {sopra.length > 0 && (
-            <div className="hint coperta">
-              above, at the same time: {sopra.slice(0, 3).join(', ')}{sopra.length > 3 ? '…' : ''}
-              {' '}— if they fill the frame this clip is not visible
-            </div>
-          )}
-        </div>
-      </div>
-      <div className="livello-azioni">
-        <button onClick={() => muovi('up')} title="Move the clip to the track above (creates one if needed)">
-          <Icon name="su" size={13} />bring forward</button>
-        <button disabled={i === 0} onClick={() => muovi('down')} title="Move the clip to the track below">
-          <Icon name="giu" size={13} />send backward</button>
-      </div>
+      </Row>
       {sopra.length > 0 && (
-        <button className="ghost" onClick={() => muovi('top')}>bring to front</button>
+        <div className="coperta">
+          Covered by {sopra.slice(0, 3).join(', ')}{sopra.length > 3 ? '…' : ''}
+          <button className="link" onClick={() => muovi('top')}>Bring to front</button>
+        </div>
       )}
-    </div>
+    </>
   )
 }
 
@@ -249,31 +226,27 @@ function TransitionPanel({ clip, transitions, project, call }) {
   }
 
   return (
-    <div className="group">
-      <h4>out transition</h4>
-      <Row label="type">
+    <>
+      <Row label="Transition" title="At the end of the clip">
         <select value={active} onChange={(e) => {
           if (!e.target.value) { call('set_transition', { clip_id: clip.id, duration: 0 }); return }
           apply(e.target.value, dur)
         }}>
-          <option value="">none</option>
+          <option value="">None</option>
           {(transitions || []).map((t) => (
-            <option key={t} value={t}>{TR_NAMES[t] || t}</option>
+            <option key={t} value={t}>{etichetta(TR_NAMES[t] || t)}</option>
           ))}
         </select>
       </Row>
       {active && (
-        <Row label="duration"><Num value={dur} min={0.05} max={clip.duration} step={0.1}
+        <Row label="Length (s)"><Num value={dur} min={0.05} max={clip.duration} step={0.1}
           onChange={(v) => apply(active, v)} /></Row>
       )}
-      <div className="hint">
-        {next && Math.abs(next.start - clip.end) < 1e-3
-          ? 'the next clip is moved up and overlapped by the chosen duration'
-          : next
-            ? 'there is a gap before the next clip: the transition reveals the background. Butt them together to cross them.'
-            : 'no clip after: the transition will reveal the background'}
-      </div>
-    </div>
+      {active && (!next || Math.abs(next.start - clip.end) >= 1e-3) && (
+        <div className="hint">{next ? 'There is a gap before the next clip, so the transition reveals the background.'
+          : 'No clip follows, so the transition reveals the background.'}</div>
+      )}
+    </>
   )
 }
 
@@ -324,30 +297,29 @@ function TextPanel({ clip, call, onRitocco }) {
   }
 
   return (
-    <div className="group">
-      <h4>text</h4>
+    <Sezione titolo="Text">
       <div className="row wide">
         <textarea rows={3} value={bozza} onChange={(e) => scrivi(e.target.value)}
           onBlur={() => applica(bozza)} />
       </div>
-      <Row label="size"><Num value={t.font_size ?? 64} min={8} max={400} step={2}
+      <Row label="Size"><Num value={t.font_size ?? 64} min={8} max={400} step={2}
         onChange={(v) => set({ font_size: Math.round(v) })} /></Row>
-      <Row label="colour"><Text value={t.color} onChange={(v) => set({ color: v })} /></Row>
-      <Row label="align"><Select value={t.align || 'center'} onChange={(v) => set({ align: v })}
+      <Row label="Colour"><Text value={t.color} onChange={(v) => set({ color: v })} /></Row>
+      <Row label="Align"><Select value={t.align || 'center'} onChange={(v) => set({ align: v })}
         options={['left', 'center', 'right']} /></Row>
-      <Row label="box"><Check value={!!t.box} onChange={(v) => set({ box: v })} /></Row>
+      <Row label="Box"><Check value={!!t.box} onChange={(v) => set({ box: v })} /></Row>
       {t.box && (
         <>
-          <Row label="box col."><Text value={t.box_color} onChange={(v) => set({ box_color: v })} /></Row>
-          <Row label="opacity"><Num value={t.box_opacity ?? 0.5} min={0} max={1} step={0.05}
+          <Row label="Box col."><Text value={t.box_color} onChange={(v) => set({ box_color: v })} /></Row>
+          <Row label="Opacity"><Num value={t.box_opacity ?? 0.5} min={0} max={1} step={0.05}
             onChange={(v) => set({ box_opacity: v })} /></Row>
         </>
       )}
-      <Row label="border"><Num value={t.border_width ?? 0} min={0} max={20} step={1}
+      <Row label="Border"><Num value={t.border_width ?? 0} min={0} max={20} step={1}
         onChange={(v) => set({ border_width: Math.round(v) })} /></Row>
-      <Row label="font"><Text value={t.font_file} placeholder=".ttf path (optional)"
+      <Row label="Font"><Text value={t.font_file} placeholder=".ttf path (optional)"
         onChange={(v) => set({ font_file: v })} /></Row>
-    </div>
+    </Sezione>
   )
 }
 
@@ -370,15 +342,14 @@ function ParticellePanel({ clip, call }) {
   const imposta = (args) => call('set_particles', { clip_id: clip.id, ...args })
   const su = par.kind === 'custom'
   return (
-    <div className="group">
-      <h4>particles</h4>
-      <Row label="type">
+    <Sezione titolo="Particles">
+      <Row label="Type">
         <select value={par.kind} onChange={(e) => {
           if (e.target.value === 'custom') setEditor(true)
           else imposta({ kind: e.target.value })
         }}>
           {PARTICELLE.map(([k, nome]) => <option key={k} value={k}>{nome}</option>)}
-          <option value="custom">custom</option>
+          <option value="custom">Custom</option>
         </select>
       </Row>
       {['density', 'speed', 'size'].map((k) => (
@@ -386,17 +357,17 @@ function ParticellePanel({ clip, call }) {
           <Num value={par[k] ?? 1} min={0.05} max={20} step={0.05} onChange={(v) => imposta({ [k]: v })} />
         </Row>
       ))}
-      <Row label="seed"><Num value={par.seed ?? 1} min={0} step={1}
+      <Row label="Seed"><Num value={par.seed ?? 1} min={0} step={1}
         onChange={(v) => imposta({ seed: Math.round(v) })} /></Row>
       <button className="ghost" onClick={() => setEditor(true)}>
-        <Icon name="fx" size={13} />{su ? 'edit shape and motion' : 'customise'}</button>
+        <Icon name="fx" size={13} />{su ? 'Edit shape and motion' : 'Customise'}</button>
       {editor && (
-        <EditorParticelle titolo="Edit particles" applica="apply to the clip"
+        <EditorParticelle titolo="Edit particles" applica="Apply to the clip"
           iniziale={su ? par.custom : null}
           onClose={() => setEditor(false)}
           onApplica={(custom) => imposta({ kind: 'custom', custom })} />
       )}
-    </div>
+    </Sezione>
   )
 }
 
@@ -424,8 +395,7 @@ function HtmlPanel({ clip, call }) {
   }
 
   return (
-    <div className="group">
-      <h4>html</h4>
+    <Sezione titolo="HTML source">
       <div className="row wide">
         <textarea className="codice" rows={16} spellCheck={false} value={bozza}
           onChange={(e) => scrivi(e.target.value)}
@@ -443,20 +413,21 @@ function HtmlPanel({ clip, call }) {
             }
           }} />
       </div>
-      <Row label="folder"><Text value={clip.html_base || ''}
-        placeholder="for relative images and fonts (optional)"
+      <Row label="Folder"><Text value={clip.html_base || ''}
+        placeholder="For relative images and fonts (optional)"
         onChange={(v) => call('set_html', { clip_id: clip.id, base: v })} /></Row>
       <div className="hint">
         A page as big as the project, transparent background. CSS animations, GSAP,
         requestAnimationFrame and setTimeout follow the playhead; for full control
         define <code>window.veditRender = t =&gt; …</code>. Ctrl+Enter applies at once.
       </div>
-    </div>
+    </Sezione>
   )
 }
 
 /**
- * Il catalogo: un riquadro per effetto, con l'icona.
+ * Scelta rapida di un effetto, dentro le proprieta': ricerca ed elenco per
+ * categoria, lo stesso ordine del browser di sinistra.
  *
  * Sta fuori da ``Effects`` di proposito. Dichiarato dentro, era un componente
  * nuovo a ogni render: React smontava e rimontava tutti i pulsanti, e bastava
@@ -464,30 +435,42 @@ function HtmlPanel({ clip, call }) {
  * il pulsante premuto non fosse piu' quello rilasciato. Il clic non arrivava
  * mai e l'effetto non si applicava.
  *
- * Col mouse sopra, il monitor mostra come verrebbe senza applicarlo — il
+ * Col mouse sopra, il monitor mostra come verrebbe senza applicarlo: il
  * fotogramma lo rende il server su una copia del progetto, quindi non c'e'
  * niente da annullare se poi non lo si vuole. Gli effetti audio non cambiano
  * un fotogramma fermo: per quelli non si prova niente.
  */
-function Catalogo({ kind, effects, onProva, onAdd }) {
-  const prova = (e) => kind === 'video' && onProva?.(e ? { effect: e.name, label: e.label } : null)
+function Catalogo({ effects, ha, onProva, onAdd, onClose }) {
+  const [q, setQ] = useState('')
+  const prova = (e) => onProva?.(e?.kind === 'video' ? { effect: e.name, label: e.label } : null)
+  // solo gli effetti che la clip puo' usare: un colore su una clip audio non
+  // cambierebbe niente, un compressore su un testo nemmeno
+  const gruppi = ['video', 'audio'].filter((k) => ha[k]).flatMap((k) => perCategoria(effects, k)
+    .map(([nome, l]) => [k, nome, l.filter((e) => corrisponde(q, e.label, e.desc, nome))])).filter(([, , l]) => l.length)
   return (
-    <div className="fxgrid">
-      {effects.filter((e) => e.kind === kind).map((e) => (
-        <button
-          key={e.name} className="fxcard"
-          title={`${e.label}${e.desc ? ` — ${e.desc}` : ''}`
-            + (kind === 'video' ? '\nHover to preview it, click to apply it.' : '\nClick to apply it.')}
-          onMouseEnter={() => prova(e)}
-          onMouseLeave={() => prova(null)}
-          onFocus={() => prova(e)}
-          onBlur={() => prova(null)}
-          onClick={() => { prova(null); onAdd(e) }}
-        >
-          <Icon name={e.name} fallback={kind === 'audio' ? 'audio' : 'fx'} size={20} />
-          <span>{e.label}</span>
-        </button>
-      ))}
+    <div className="scelta-fx" onMouseLeave={() => prova(null)}>
+      <div className="campo-cerca">
+        <Icon name="cerca" size={13} />
+        <input type="search" autoFocus value={q} placeholder="Search effects" aria-label="Search effects to add"
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); prova(null); onClose() } }} />
+      </div>
+      <div className="scelta-fx-elenco">
+        {gruppi.map(([k, nome, l]) => (
+          <div key={k + nome}>
+            <div className="albero-gruppo">{ha.video && ha.audio && k === 'audio' ? `Audio: ${nome}` : nome}</div>
+            {l.map((e) => (
+              <button key={e.name} className="fxcard" title={e.desc || e.label}
+                onMouseEnter={() => prova(e)} onFocus={() => prova(e)} onBlur={() => prova(null)}
+                onClick={() => { prova(null); onAdd(e) }}>
+                <Icon name={e.name} fallback={e.kind === 'audio' ? 'audio' : 'fx'} size={14} />
+                <span>{e.label}</span>
+              </button>
+            ))}
+          </div>
+        ))}
+        {!gruppi.length && <div className="vuoto">Nothing matches “{q}”.</div>}
+      </div>
     </div>
   )
 }
@@ -498,6 +481,7 @@ export function Effects({ target, list, effects, clipTime, call, onProva, ha = {
   // l'effetto appena aggiunto: si porta in vista e si evidenzia, altrimenti
   // compare piu' in alto, fuori schermo, e sembra che il clic non abbia fatto niente
   const [nuovo, setNuovo] = useState(null)
+  const [scelta, setScelta] = useState(false)   // elenco da cui aggiungere, aperto
   const refs = useRef(new Map())
   useEffect(() => {
     if (nuovo == null) return
@@ -507,13 +491,13 @@ export function Effects({ target, list, effects, clipTime, call, onProva, ha = {
   }, [nuovo, list.length])
   const aggiungi = (e) => {
     const indice = list.length
+    setScelta(false)
     call('add_effect', args({ effect: e.name })).then((r) => { if (r !== undefined) setNuovo(indice) })
   }
 
   return (
-    <div className="group">
-      <h4>effects {list.length > 0 && <span className="hint">· {list.length} applied, in chain order</span>}</h4>
-      {!list.length && <div className="hint">No effects. Pick one below: it will show up here with its parameters.</div>}
+    <Sezione titolo="Effects" className="effetti-applicati" azioni={list.length > 0 && (
+      <span className="hint" title="Applied from top to bottom: the order changes the result">{list.length}</span>)}>
       {list.map((e) => {
         const spec = byName[e.type]
         if (!spec) return null
@@ -523,7 +507,7 @@ export function Effects({ target, list, effects, clipTime, call, onProva, ha = {
             <header>
               <Check value={e.enabled !== false} title="Turn the effect on or off"
                 onChange={(v) => call('update_effect', args({ index: e.i, enabled: v }))} />
-              <b>{spec.label}</b>
+              <b title={spec.desc}>{spec.label}</b>
               <span className="spacer" />
               {/* l'ordine della catena cambia il risultato: denoise prima di
                   sharpen pulisce e poi incide, al contrario incide il rumore */}
@@ -544,25 +528,16 @@ export function Effects({ target, list, effects, clipTime, call, onProva, ha = {
             </header>
             <EffectParams spec={spec} params={e.params} clipTime={clipTime}
               onChange={(patch) => call('update_effect', args({ index: e.i, params: patch }))} />
-            {spec.desc && <div className="hint">{spec.desc}</div>}
             {!ha[spec.kind] && (
-              <div className="hint">this clip has no {spec.kind === 'audio' ? 'sound' : 'picture'}: the effect changes nothing</div>
+              <div className="hint">This clip has no {spec.kind === 'audio' ? 'sound' : 'picture'}: the effect changes nothing.</div>
             )}
           </div>
         )
       })}
-      <h4 className="fxtitolo">add effect</h4>
-      {/* solo gli effetti che la clip puo' usare: un colore su una clip audio
-          non cambierebbe niente, un compressore su un testo nemmeno */}
-      {ha.video && (<>
-        <div className="hint fxnota">picture — hover to preview, click to apply</div>
-        <Catalogo kind="video" effects={effects} onProva={onProva} onAdd={aggiungi} />
-      </>)}
-      {ha.audio && (<>
-        <div className="hint fxnota">sound — click to apply, you hear it on playback</div>
-        <Catalogo kind="audio" effects={effects} onProva={onProva} onAdd={aggiungi} />
-      </>)}
-    </div>
+      <button className="largo aggiungi-fx" aria-expanded={scelta} onClick={() => { onProva?.(null); setScelta(!scelta) }}>
+        <Icon name={scelta ? 'chiudi' : 'piu'} size={13} />{scelta ? 'Close' : 'Add effect'}</button>
+      {scelta && <Catalogo effects={effects} ha={ha} onProva={onProva} onAdd={aggiungi} onClose={() => setScelta(false)} />}
+    </Sezione>
   )
 }
 
@@ -573,7 +548,7 @@ function ProjectPanel({ project, effects, call, setBusy, setError, onProva }) {
   if (!project) return <div className="group hint">No project open.</div>
 
   const measure = async () => {
-    setBusy('measuring the mix loudness…')
+    setBusy('Measuring the mix loudness…')
     try {
       const res = await fetch('/api/loudness', { method: 'POST' }).then((r) => r.json())
       await call('set_loudnorm', { enabled: true, target_lufs: lufs, measured: res.measured })
@@ -582,39 +557,37 @@ function ProjectPanel({ project, effects, call, setBusy, setError, onProva }) {
 
   return (
     <>
-      <div className="section-title">project</div>
-      <div className="group">
-        <h4>{project.name}</h4>
-        <Row label="format"><select value={formatoDi(...s.resolution.split('x').map(Number)) || ''}
+      <div className="clip-testa"><b>{project.name}</b><span className="hint">Project</span></div>
+      <Sezione titolo="Format">
+        <Row label="Format"><select value={formatoDi(...s.resolution.split('x').map(Number)) || ''}
           onChange={(e) => call('set_format', { format: e.target.value })}>
-          {!formatoDi(...s.resolution.split('x').map(Number)) && <option value="">custom</option>}
+          {!formatoDi(...s.resolution.split('x').map(Number)) && <option value="">Custom</option>}
           {FORMATI_VIDEO.map((f) => <option key={f.id} value={f.id}>{f.id} · {f.uso}</option>)}
         </select></Row>
-        <Row label="resolution"><Text value={s.resolution} onChange={(v) => {
+        <Row label="Resolution"><Text value={s.resolution} onChange={(v) => {
           const [w, h] = v.split('x').map((n) => parseInt(n, 10))
           if (w > 0 && h > 0) call('set_settings', { width: w, height: h })
         }} /></Row>
         <Row label="fps"><Num value={s.fps} min={1} max={240} step={1}
           onChange={(v) => call('set_settings', { fps: v })} /></Row>
-        <Row label="precision"><select value={s.bit_depth || 'auto'}
+        <Row label="Precision"><select value={s.bit_depth || 'auto'}
           title="Auto uses 10 bits when there is 10-bit footage or a colour grade, and the codec keeps them"
           onChange={(e) => call('set_settings', { bit_depth: e.target.value })}>
-          <option value="auto">auto</option><option value="8">8 bit (faster)</option><option value="10">10 bit</option>
+          <option value="auto">Auto</option><option value="8">8 bit (faster)</option><option value="10">10 bit</option>
         </select></Row>
-        <Row label="background"><Text value={s.background} onChange={(v) => call('set_settings', { background: v })} /></Row>
-        <div className="hint">timeline duration: {project.duration.toFixed(2)}s</div>
-      </div>
+        <Row label="Background"><Text value={s.background} onChange={(v) => call('set_settings', { background: v })} /></Row>
+        <div className="hint">Timeline duration: {project.duration.toFixed(2)}s</div>
+      </Sezione>
 
-      <div className="group">
-        <h4>overall loudness</h4>
-        <Row label="normalise"><Check value={!!ln.enabled}
+      <Sezione titolo="Loudness">
+        <Row label="Normalise"><Check value={!!ln.enabled}
           onChange={(v) => call('set_loudnorm', { enabled: v, target_lufs: lufs })} /></Row>
-        <Row label="target LUFS"><Num value={lufs} min={-40} max={0} step={0.5} onChange={setLufs} /></Row>
-        <button onClick={measure}>measure the mix and apply</button>
+        <Row label="Target LUFS"><Num value={lufs} min={-40} max={0} step={0.5} onChange={setLufs} /></Row>
+        <button onClick={measure}>Measure the mix and apply</button>
         <div className="hint">
           -14 YouTube/Spotify · -16 podcast · -23 TV. {ln.measured ? 'Measured.' : 'Not measured: dynamic normalisation.'}
         </div>
-      </div>
+      </Sezione>
 
       <Sidechain project={project} call={call} />
 
@@ -637,34 +610,33 @@ function Sidechain({ project, call }) {
   const [quanto, setQuanto] = useState(-30)
   const nome = (id) => tracce.find((t) => t.id === id)?.name || id
   return (
-    <div className="group">
-      <h4>duck a track when another one plays</h4>
+    <Sezione titolo="Sidechain ducking">
       {attivi.map((t) => (
         <div key={t.id} className="row scattivo">
           <span><b>{nome(t.id)}</b> ducks when <b>{nome(t.sidechain.source)}</b> plays
             <span className="hint"> · threshold {t.sidechain.threshold} dB</span></span>
           <button className="ghost" onClick={() => call('set_sidechain', { track_id: t.id, source: null })}>
-            turn off</button>
+            Turn off</button>
         </div>
       ))}
-      <Row label="duck">
+      <Row label="Duck">
         <select value={bersaglio} onChange={(e) => setBersaglio(e.target.value)}>
-          <option value="">choose the track (e.g. music)</option>
+          <option value="">Choose the track (e.g. music)</option>
           {tracce.map((t) => <option key={t.id} value={t.id}>{t.name || t.id}</option>)}
         </select>
       </Row>
-      <Row label="when plays">
+      <Row label="When plays">
         <select value={sorgente} onChange={(e) => setSorgente(e.target.value)}>
-          <option value="">choose the track (e.g. voice)</option>
+          <option value="">Choose the track (e.g. voice)</option>
           {tracce.filter((t) => t.id !== bersaglio).map((t) =>
             <option key={t.id} value={t.id}>{t.name || t.id}</option>)}
         </select>
       </Row>
-      <Row label="sensitivity"><Num value={quanto} min={-60} max={0} step={1} onChange={setQuanto} /></Row>
+      <Row label="Sensitivity"><Num value={quanto} min={-60} max={0} step={1} onChange={setQuanto} /></Row>
       <button disabled={!bersaglio || !sorgente}
         onClick={() => call('set_sidechain', { track_id: bersaglio, source: sorgente, threshold: quanto })}>
-        turn on</button>
-      <div className="hint">threshold in dB: the lower it is, the sooner it kicks in. You can also ask the assistant.</div>
-    </div>
+        Turn on</button>
+      <div className="hint">Threshold in dB: the lower it is, the sooner it kicks in. You can also ask the assistant.</div>
+    </Sezione>
   )
 }

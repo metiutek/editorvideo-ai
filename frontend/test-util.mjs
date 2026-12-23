@@ -4,12 +4,14 @@
  *   node test-util.mjs
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { CATEGORIE, corrisponde, perCategoria } from './src/effetti.js'
 import { leggiTrascinati } from './src/trascina.js'
 import { BLOCCO, PEZZO, caricaTrascinati, importaPercorsi, mandaFile } from './src/caricamento.js'
 import { COMANDI, combinazione, comandoDi, daDividere, leggibile, sottoTestina, staScrivendo, tagli, vicino } from './src/scorciatoie.js'
 import { IN_PARALLELO, _azzera, chiedi } from './src/mediaAssets.js'
 import { dettaglioStrumento, impronta, rispostaEq, isKf, sampleKf, transformBox, natura, mostraEsatto, conRitocco,
-  dimensioni, formatoDi, vociComando, curvaMorbida, daRuota, aRuota } from './src/util.js'
+  dimensioni, formatoDi, vociComando, curvaMorbida, daRuota, aRuota, timecode } from './src/util.js'
 
 let ok = 0
 const test = (name, fn) => {
@@ -369,6 +371,25 @@ test('ruote e curve del colore: andata e ritorno, e stesse curve del motore', ()
   const p = [[0, 0], [0.25, 0.1], [0.3, 0.6], [1, 1]]
   for (const [a, b] of p) assert.ok(Math.abs(curvaMorbida(p, a) - b) < 1e-9)
   for (let i = 1; i <= 200; i++) assert.ok(curvaMorbida(p, i / 200) >= curvaMorbida(p, (i - 1) / 200) - 1e-9)
+})
+
+test('catalogo effetti: ogni effetto del backend ha una categoria, una volta sola', () => {
+  const py = readFileSync(new URL('../backend/vedit/effects.py', import.meta.url), 'utf8')
+  const nomi = [...py.matchAll(/EffectDef\(\s*"(\w+)", "(?:video|audio)"/g)].map((m) => m[1])
+  assert.ok(nomi.length > 40, `letti ${nomi.length} effetti`)
+  const messi = Object.values(CATEGORIE).flat().flatMap(([, l]) => l)
+  assert.equal(new Set(messi).size, messi.length)
+  assert.deepEqual(nomi.filter((n) => !messi.includes(n)), [])
+  const g = perCategoria([{ name: 'blur', kind: 'video' }, { name: 'nuovo', kind: 'video' }], 'video')
+  assert.deepEqual(g.map(([n]) => n), ['Blur and sharpen', 'Other'])   // mai perso
+  assert.ok(corrisponde('col wh', 'White balance', '', 'Colour') && !corrisponde('zzz', 'Blur'))
+})
+
+test('timecode: ore, minuti, secondi e fotogrammi', () => {
+  assert.equal(timecode(0), '00:00:00:00')
+  assert.equal(timecode(61.5, 30), '00:01:01:15')
+  assert.equal(timecode(3600, 25), '01:00:00:00')
+  assert.equal(timecode(NaN), '00:00:00:00')
 })
 
 console.log(`\n${ok} verifiche superate`)

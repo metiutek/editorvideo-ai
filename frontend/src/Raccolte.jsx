@@ -25,10 +25,10 @@ export function RaccolteHome({ raccolte, onApri, onNuova }) {
   return (
     <div className="benvenuto-raccolte">
       <div className="ch-testa">
-        <span className="hint">collections</span>
+        <span className="hint">Collections</span>
         <button className="ghost" onClick={onNuova}
           title="A folder for any group of videos: a channel, family videos, a client, a series. They share one memory and reference images">
-          <Icon name="piu" size={14} />new collection</button>
+          <Icon name="piu" size={14} />New collection</button>
       </div>
       {raccolte?.length > 0 ? (
         <div className="ch-griglia">
@@ -69,10 +69,10 @@ export function NuovaRaccolta({ home, onClose, onCreata, setError }) {
   return (
     <Modal title="New collection" narrow onClose={onClose}
       actions={<>
-        <button onClick={onClose}>cancel</button>
-        <button className="primary" disabled={!nome.trim()} onClick={crea}>create</button>
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={!nome.trim()} onClick={crea}>Create</button>
       </>}>
-      <div className="row"><label>name</label>
+      <div className="row"><label>Name</label>
         <input value={nome} placeholder="e.g. Family videos" onKeyDown={(e) => e.key === 'Enter' && crea()}
           onChange={(e) => rinomina(e.target.value)} />
         <span /></div>
@@ -81,11 +81,11 @@ export function NuovaRaccolta({ home, onClose, onCreata, setError }) {
           <button key={e} className="ghost" onClick={() => rinomina(e)}>{e}</button>
         ))}
       </div>
-      <div className="row"><label>folder</label>
+      <div className="row"><label>Folder</label>
         <input value={cartella} onChange={(e) => { setManuale(true); setCartella(e.target.value) }} />
         <button className="icon sm" title="Choose a folder" onClick={() => setSfoglia(true)}>
           <Icon name="cartella" size={14} /></button></div>
-      <div className="row" style={{ alignItems: 'start' }}><label>about</label>
+      <div className="row" style={{ alignItems: 'start' }}><label>About</label>
         <textarea rows={3} value={desc} placeholder="What these videos are, who they are for, their tone"
           onChange={(e) => setDesc(e.target.value)} /><span /></div>
       <div className="hint" style={{ marginTop: 10 }}>
@@ -163,13 +163,13 @@ export function SpazioRaccolta({ path, raccolte, progettoAperto, onClose, onApri
   }
   const carica = (files) => {
     const imm = [...files].filter((f) => IMMAGINE.test(f.name))
-    if (!imm.length) { setError('references are images: png, jpg, webp, gif'); return }
+    if (!imm.length) { setError('References are images: png, jpg, webp, gif'); return }
     api.caricaRiferimenti(path, imm).then((c) => applica(c, false)).catch((e) => setError(e.message))
   }
   const nuovoVideo = () => onCreaVideo({ path, preset: formato, size: lato })
 
   if (!info) {
-    return <div className="spazio"><div className="empty"><Icon name="attesa" className="spin" /> opening…</div></div>
+    return <div className="spazio"><div className="empty"><Icon name="attesa" className="spin" /> Opening…</div></div>
   }
   const video = info.video.filter((v) => !cerca || v.name.toLowerCase().includes(cerca.toLowerCase()))
   return (
@@ -179,20 +179,20 @@ export function SpazioRaccolta({ path, raccolte, progettoAperto, onClose, onApri
       <div className="sp-testa">
         <button className="ghost" onClick={onClose}
           title={progettoAperto ? 'Back to the open video' : 'Back to the start screen'}>
-          <Icon name="sinistra" size={14} />{progettoAperto ? 'back to the editor' : 'home'}</button>
+          <Icon name="sinistra" size={14} />{progettoAperto ? 'Back to the editor' : 'Home'}</button>
         <span className="sp-icona"><Icon name="raccolta" size={20} /></span>
         <input className="sp-nome" value={nome} onChange={(e) => setNome(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && cambiata && salva()} aria-label="collection name" />
         <span className="spacer" />
         <span className="hint sp-percorso" title={info.path}>{info.path}</span>
-        <button className="primary" disabled={!cambiata} onClick={salva}><Icon name="salva" size={14} />save</button>
+        <button className="primary" disabled={!cambiata} onClick={salva}><Icon name="salva" size={14} />Save</button>
       </div>
 
       <div className="sp-corpo">
         <section className="sp-video">
           <div className="sp-nuovo">
             <button className="primary sp-crea" onClick={nuovoVideo}>
-              <Icon name="nuovo" />new video</button>
+              <Icon name="nuovo" />New video</button>
             <div className="sp-formati" role="radiogroup" aria-label="format of the new video">
               {FORMATI_VIDEO.slice(0, 4).map((f) => (
                 <button key={f.id} type="button" role="radio" aria-checked={formato === f.id}
@@ -204,7 +204,7 @@ export function SpazioRaccolta({ path, raccolte, progettoAperto, onClose, onApri
             </div>
             <span className="spacer" />
             {info.video.length > 6 && (
-              <input className="sp-cerca" value={cerca} placeholder="search" onChange={(e) => setCerca(e.target.value)} />
+              <input className="sp-cerca" value={cerca} placeholder="Search" onChange={(e) => setCerca(e.target.value)} />
             )}
           </div>
           {altriFormati && (
@@ -242,7 +242,7 @@ export function SpazioRaccolta({ path, raccolte, progettoAperto, onClose, onApri
             What you put here reaches the assistant in every video of the collection.
           </div>
           <section>
-            <h4>about</h4>
+            <h4>About</h4>
             <textarea rows={4} value={desc} onChange={(e) => setDesc(e.target.value)}
               placeholder="What these videos are, who they are for, their tone" />
           </section>
@@ -251,7 +251,7 @@ export function SpazioRaccolta({ path, raccolte, progettoAperto, onClose, onApri
             applica={(c) => applica(c, false)} />
 
           <section>
-            <h4>references <span className="hint">logo, thumbnails, palette, people</span></h4>
+            <h4>References <span className="hint">logo, thumbnails, palette, people</span></h4>
             <div className={`ch-rif ${sopra ? 'sopra' : ''}`}
               onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); setSopra(true) } }}
               onDragLeave={() => setSopra(false)}
@@ -265,9 +265,9 @@ export function SpazioRaccolta({ path, raccolte, progettoAperto, onClose, onApri
                   onTogli={() => api.togliRiferimento(path, r.file).then((c) => applica(c, false)).catch((e) => setError(e.message))} />
               ))}
               <div className="ch-aggiungi">
-                <span className="hint">drop images here</span>
-                <button onClick={() => file.current?.click()}><Icon name="piu" size={14} />upload</button>
-                <button className="ghost" onClick={() => setSfoglia(true)}><Icon name="cartella" size={14} />from disk…</button>
+                <span className="hint">Drop images here</span>
+                <button onClick={() => file.current?.click()}><Icon name="piu" size={14} />Upload</button>
+                <button className="ghost" onClick={() => setSfoglia(true)}><Icon name="cartella" size={14} />From disk…</button>
               </div>
             </div>
             <input ref={file} type="file" accept="image/*" multiple hidden
@@ -278,7 +278,7 @@ export function SpazioRaccolta({ path, raccolte, progettoAperto, onClose, onApri
             applica={(c) => applica(c, false)} />
 
           <section>
-            <h4>memory <span className="hint">audience, tone, format, people, mistakes to avoid</span></h4>
+            <h4>Memory <span className="hint">audience, tone, format, people, mistakes to avoid</span></h4>
             <textarea className="memoria-testo" style={{ minHeight: 170 }} value={mem} spellCheck={false}
               onChange={(e) => setMem(e.target.value)}
               placeholder={'## people\n- Anna and Luca, the kids\n\n## graphics\n- yellow subtitles, logo top right'} />
@@ -307,7 +307,7 @@ function Riferimento({ rif, src, onNota, onTogli }) {
         <button className="icon sm danger" title="Remove the reference" onClick={onTogli}>
           <Icon name="cestino" size={13} /></button>
       </div>
-      <input value={nota} placeholder="what it is, how to use it"
+      <input value={nota} placeholder="What it is, how to use it"
         onChange={(e) => setNota(e.target.value)}
         onBlur={() => nota !== rif.nota && onNota(nota)}
         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
@@ -331,12 +331,12 @@ function Documenti({ path, documenti, applica, setError }) {
   const input = useRef(null)
   const carica = (files) => {
     const ok = [...files].filter((f) => DOCUMENTO.test(f.name))
-    if (!ok.length) { setError('information files are text (md, txt, csv, json, srt…) or pdf'); return }
+    if (!ok.length) { setError('Information files are text (md, txt, csv, json, srt…) or pdf'); return }
     api.caricaDocumenti(path, ok).then(applica).catch((e) => setError(e.message))
   }
   return (
     <section>
-      <h4>files <span className="hint">briefs, scripts, notes, data, pdf</span></h4>
+      <h4>Files <span className="hint">briefs, scripts, notes, data, pdf</span></h4>
       <div className={`sp-file ${sopra ? 'sopra' : ''}`}
         onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); setSopra(true) } }}
         onDragLeave={() => setSopra(false)}
@@ -356,11 +356,11 @@ function Documenti({ path, documenti, applica, setError }) {
               <Icon name="cestino" size={13} /></button>
           </div>
         ))}
-        {!documenti.length && <div className="hint">drop files here</div>}
+        {!documenti.length && <div className="hint">Drop files here</div>}
         <div className="sp-azioni">
-          <button onClick={() => setAperto({ file: '', nuovo: true })}><Icon name="piu" size={14} />new note</button>
-          <button className="ghost" onClick={() => input.current?.click()}>upload</button>
-          <button className="ghost" onClick={() => setSfoglia(true)}><Icon name="cartella" size={14} />from disk…</button>
+          <button onClick={() => setAperto({ file: '', nuovo: true })}><Icon name="piu" size={14} />New note</button>
+          <button className="ghost" onClick={() => input.current?.click()}>Upload</button>
+          <button className="ghost" onClick={() => setSfoglia(true)}><Icon name="cartella" size={14} />From disk…</button>
         </div>
       </div>
       <input ref={input} type="file" multiple hidden accept=".md,.txt,.csv,.tsv,.json,.srt,.vtt,.html,.htm,.xml,.yaml,.yml,.rtf,.pdf"
@@ -392,12 +392,12 @@ function EditorDocumento({ path, file, nuovo, onClose, applica, setError }) {
   return (
     <Modal title={nuovo ? 'New note' : file} onClose={onClose}
       actions={<>
-        <button onClick={onClose}>cancel</button>
+        <button onClick={onClose}>Cancel</button>
         <button className="primary" disabled={testo === null || !nome.trim() || (!nuovo && testo === letto)}
-          onClick={salva}>save</button>
+          onClick={salva}>Save</button>
       </>}>
       {nuovo && (
-        <div className="row"><label>name</label>
+        <div className="row"><label>Name</label>
           <input value={nome} placeholder="brief.md" onChange={(e) => setNome(e.target.value)} /><span /></div>
       )}
       <textarea className="memoria-testo" style={{ minHeight: 280 }} value={testo ?? 'loading…'}
@@ -423,7 +423,7 @@ function SkillRaccolta({ path, skill, applica, setError }) {
   }
   return (
     <section>
-      <h4>skills <span className="hint">ways of editing only for these videos</span></h4>
+      <h4>Skills <span className="hint">ways of editing only for these videos</span></h4>
       <div className="sp-file">
         {skill.map((k) => (
           <div key={k.name} className="sp-riga" title={k.description}>
@@ -438,17 +438,17 @@ function SkillRaccolta({ path, skill, applica, setError }) {
         {!skill.length && !nuova && <div className="hint">The assistant follows a skill when a request matches it.</div>}
         {nuova && (
           <div className="sp-nuova-skill">
-            <input value={nuova.name} placeholder="name, e.g. intro-with-logo"
+            <input value={nuova.name} placeholder="Name, e.g. intro-with-logo"
               onChange={(e) => setNuova({ ...nuova, name: e.target.value })} />
-            <input value={nuova.description} placeholder="when to use it"
+            <input value={nuova.description} placeholder="When to use it"
               onChange={(e) => setNuova({ ...nuova, description: e.target.value })} />
             <textarea className="memoria-testo" value={nuova.instructions} spellCheck={false}
               placeholder={'- open with the logo for 2 seconds\n- yellow captions at the bottom'}
               onChange={(e) => setNuova({ ...nuova, instructions: e.target.value })} />
             <div className="sp-azioni">
-              <button onClick={() => setNuova(null)}>cancel</button>
+              <button onClick={() => setNuova(null)}>Cancel</button>
               <button className="primary" disabled={occupato || !nuova.name.trim() || !nuova.description.trim() || !nuova.instructions.trim()}
-                onClick={() => fai(() => api.creaSkillRaccolta(path, nuova)).then((ok) => ok && setNuova(null))}>save skill</button>
+                onClick={() => fai(() => api.creaSkillRaccolta(path, nuova)).then((ok) => ok && setNuova(null))}>Save skill</button>
             </div>
           </div>
         )}
@@ -456,17 +456,17 @@ function SkillRaccolta({ path, skill, applica, setError }) {
           <>
             <div className="sp-azioni">
               <button onClick={() => setNuova({ name: '', description: '', instructions: '' })}>
-                <Icon name="piu" size={14} />write one</button>
-              <button className="ghost" disabled={occupato} onClick={() => input.current?.click()}>upload .md / .zip</button>
+                <Icon name="piu" size={14} />Write one</button>
+              <button className="ghost" disabled={occupato} onClick={() => input.current?.click()}>Upload .md / .zip</button>
             </div>
             <div className="sp-azioni">
-              <input value={sorgente} disabled={occupato} placeholder="or a GitHub link, .zip, .md"
+              <input value={sorgente} disabled={occupato} placeholder="Or a GitHub link, .zip, .md"
                 onChange={(e) => setSorgente(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && sorgente.trim()
                   && fai(() => api.installaSkillRaccolta(path, sorgente.trim())).then((ok) => ok && setSorgente(''))} />
               <button className="ghost" disabled={occupato || !sorgente.trim()}
                 onClick={() => fai(() => api.installaSkillRaccolta(path, sorgente.trim())).then((ok) => ok && setSorgente(''))}>
-                {occupato ? 'adding…' : 'add'}</button>
+                {occupato ? 'Adding…' : 'Add'}</button>
             </div>
           </>
         )}

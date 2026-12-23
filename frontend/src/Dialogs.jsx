@@ -101,7 +101,7 @@ export function Confirm({ title, message, ok = 'confirm', danger, onOk, onClose 
   return (
     <Modal narrow title={title} onClose={onClose}
       actions={<>
-        <button onClick={onClose}>cancel</button>
+        <button onClick={onClose}>Cancel</button>
         <button className="primary" onClick={() => { onOk(); onClose() }}>
           {danger && <Icon name="cestino" />}{ok}
         </button>
@@ -169,30 +169,30 @@ export function FileBrowser({
       actions={<>
         <span className="hint">{picked.length ? `${picked.length} selected` : ''}</span>
         <span className="spacer" />
-        <button onClick={onClose}>cancel</button>
+        <button onClick={onClose}>Cancel</button>
         {!loading && !cartella && multiple && files.length > 1 && (
           <button title="Select every file in this folder"
-            onClick={() => setPicked(files.map((f) => f.path))}>all ({files.length})</button>
+            onClick={() => setPicked(files.map((f) => f.path))}>All ({files.length})</button>
         )}
         {onPickFolder && (
           // la scheda di una camera, la cartella di un girato: tutto, sottocartelle
           // comprese, usato dove sta e senza copiarlo
           <button disabled={loading || !cwd || cwd.path === '::dischi'}
             title="Import every media file in this folder and its subfolders, without copying them"
-            onClick={() => { onPickFolder(cwd.path); onClose() }}>import folder</button>
+            onClick={() => { onPickFolder(cwd.path); onClose() }}>Import folder</button>
         )}
         {cartella ? (
           <button className="primary" disabled={loading || !cwd || cwd.path === '::dischi'} onClick={() => scegli([cwd.path])}>
-            use this folder</button>
+            Use this folder</button>
         ) : (
           <button className="primary" disabled={loading || !picked.length}
-            onClick={() => scegli(picked)}>confirm</button>
+            onClick={() => scegli(picked)}>Confirm</button>
         )}
       </>}
     >
       {err && <div className="hint" style={{ color: 'var(--danger)', marginBottom: 8 }}>{err}</div>}
       <input
-        className="crumb percorso" value={scritto ?? (cwd?.path === '::dischi' ? 'drives' : cwd?.path) ?? ''} placeholder="folder path"
+        className="crumb percorso" value={scritto ?? (cwd?.path === '::dischi' ? 'drives' : cwd?.path) ?? ''} placeholder="Folder path"
         title="Type a path and press Enter to go there"
         onChange={(e) => setScritto(e.target.value)}
         onKeyDown={(e) => {
@@ -204,7 +204,7 @@ export function FileBrowser({
       <div className="browser" aria-busy={loading}>
         {recenti?.length > 0 && !picked.length && (
           <>
-            <div className="item hint" style={{ cursor: 'default' }}>recent projects</div>
+            <div className="item hint" style={{ cursor: 'default' }}>Recent projects</div>
             {recenti.map((r) => (
               <div className="item recente" key={r.path} title={r.path}
                 onClick={() => scegli([r.path])}>
@@ -213,7 +213,7 @@ export function FileBrowser({
                 <span className="hint">{r.path}</span>
               </div>
             ))}
-            <div className="item hint" style={{ cursor: 'default' }}>browse</div>
+            <div className="item hint" style={{ cursor: 'default' }}>Browse</div>
           </>
         )}
         {cwd?.parent && (
@@ -237,9 +237,9 @@ export function FileBrowser({
             <span className="hint">{(f.size / 1e6).toFixed(1)} MB</span>
           </div>
         ))}
-        {loading && <div role="status" className="item hint">loading…</div>}
+        {loading && <div role="status" className="item hint">Loading…</div>}
         {!loading && cwd && !files.length && !cwd.dirs?.length && (
-          <div className="item hint">empty folder</div>
+          <div className="item hint">Empty folder</div>
         )}
       </div>
     </Modal>
@@ -272,7 +272,7 @@ export function SceltaFormato({ formato, lato, onFormato, onLato }) {
           )
         })}
       </div>
-      <div className="row"><label>quality</label>
+      <div className="row"><label>Quality</label>
         <select value={lato} onChange={(e) => onLato(Number(e.target.value))}>
           {QUALITA.map((q) => <option key={q.lato} value={q.lato}>{q.nome}</option>)}
         </select>
@@ -312,13 +312,13 @@ export function NewProject({ home, onCreate, onClose }) {
   return (
     <Modal title="New project" narrow onClose={onClose}
       actions={<>
-        <button onClick={onClose}>cancel</button>
-        <button className="primary" disabled={!path.trim()} onClick={create}>create</button>
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={!path.trim()} onClick={create}>Create</button>
       </>}>
-      <div className="row"><label>name</label>
+      <div className="row"><label>Name</label>
         <input value={name} onChange={(e) => rinomina(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && create()} /><span /></div>
-      <div className="row"><label>file</label>
+      <div className="row"><label>File</label>
         <input value={path} placeholder="C:\video\project.json"
           onKeyDown={(e) => e.key === 'Enter' && create()}
           onChange={(e) => { setPathManuale(true); setPath(e.target.value) }} /><span /></div>
@@ -353,14 +353,14 @@ export function ProjectFormat({ resolution, onApply, onClose }) {
   return (
     <Modal title="Video format" narrow onClose={onClose}
       actions={<>
-        <button onClick={onClose}>cancel</button>
-        <button className="primary" onClick={applica}>apply</button>
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" onClick={applica}>Apply</button>
       </>}>
-      <div className="hint" style={{ marginBottom: 8 }}>now {w} x {h}</div>
+      <div className="hint" style={{ marginBottom: 8 }}>Now {w} x {h}</div>
       <SceltaFormato formato={formato} lato={lato} onFormato={setFormato} onLato={setLato} />
       <label className="spunta-riga">
         <input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} />
-        fill the frame: crop the clips instead of leaving black bars
+        Fill the frame: crop the clips instead of leaving black bars
       </label>
       <div className="hint" style={{ marginTop: 10 }}>
         The timeline stays the same. To keep a moving subject in the crop,
@@ -376,13 +376,13 @@ export function ProjectFormat({ resolution, onApply, onClose }) {
  * (cover riempie tagliando ai lati, contain lascia le bande).
  */
 const FORMATI = [
-  { id: 'progetto', nome: 'same as the project', w: null, h: null },
+  { id: 'progetto', nome: 'Same as the project', w: null, h: null },
   { id: '16:9 1080p', nome: '16:9 · 1920x1080', w: 1920, h: 1080 },
   { id: '16:9 720p', nome: '16:9 · 1280x720', w: 1280, h: 720 },
   { id: '16:9 4k', nome: '16:9 · 3840x2160', w: 3840, h: 2160 },
-  { id: '1:1', nome: 'square · 1080x1080', w: 1080, h: 1080 },
-  { id: '9:16', nome: 'vertical · 1080x1920', w: 1080, h: 1920 },
-  { id: '9:16 720', nome: 'vertical · 720x1280', w: 720, h: 1280 },
+  { id: '1:1', nome: 'Square · 1080x1080', w: 1080, h: 1080 },
+  { id: '9:16', nome: 'Vertical · 1080x1920', w: 1080, h: 1920 },
+  { id: '9:16 720', nome: 'Vertical · 720x1280', w: 720, h: 1280 },
 ]
 
 /** Estensione adatta al codec: .webm per VP9, .mov per i mezzanine, .mp4 per il resto. */
@@ -436,9 +436,9 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
       actions={<>
         {running && onAnnulla && (
           <button className="danger" disabled={job.fermare} onClick={onAnnulla}>
-            <Icon name="ferma" />{job.fermare ? 'stopping…' : 'stop the export'}</button>
+            <Icon name="ferma" />{job.fermare ? 'Stopping…' : 'Stop the export'}</button>
         )}
-        <button onClick={onClose}>close</button>
+        <button onClick={onClose}>Close</button>
         <button className="primary" title={trattoVuoto ? 'The range is empty: the end must come after the start' : undefined}
           disabled={!output.trim() || running || trattoVuoto}
           onClick={() => {
@@ -452,20 +452,20 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
                 : {}),
             })
           }}>
-          {running ? <><Icon name="attesa" className="spin" />running…</> : <><Icon name="esporta" />export</>}
+          {running ? <><Icon name="attesa" className="spin" />Running…</> : <><Icon name="esporta" />Export</>}
         </button>
       </>}>
-      <div className="row"><label>file</label>
+      <div className="row"><label>File</label>
         <input value={output} placeholder="C:\video\final.mp4"
           onChange={(e) => { setOutputManuale(true); setOutput(e.target.value) }} /><span /></div>
-      <div className="row"><label>quality</label>
+      <div className="row"><label>Quality</label>
         <select value={quality} onChange={(e) => setQuality(e.target.value)}>
-          <option value="draft">draft (very fast)</option>
-          <option value="medium">medium</option>
-          <option value="high">high</option>
-          <option value="max">maximum</option>
+          <option value="draft">Draft (very fast)</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+          <option value="max">Maximum</option>
         </select><span /></div>
-      <div className="row"><label>codec</label>
+      <div className="row"><label>Codec</label>
         <select value={codec} onChange={(e) => {
           setCodec(e.target.value)
           // il contenitore segue il codec finche' il percorso e' quello proposto
@@ -485,27 +485,27 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
           {codec === 'dnxhr' && ' For an .mxf, change the file extension.'}
         </div>
       )}
-      <div className="row"><label>format</label>
+      <div className="row"><label>Format</label>
         <select value={formato} onChange={(e) => setFormato(e.target.value)}>
           {FORMATI.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
         </select><span /></div>
       {testi.length > 0 && (<>
-        <div className="row"><label>subtitles</label>
+        <div className="row"><label>Subtitles</label>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
             <select value={subTrack} onChange={(e) => setSubTrack(e.target.value)}>
-              <option value="">no track</option>
+              <option value="">No track</option>
               {testi.map((t) => <option key={t.id} value={t.id}>{t.name || t.id} ({t.clips.length})</option>)}
             </select>
             {subTrack && <>
-              <input style={{ width: 56 }} value={subLang} title="language, ISO code (eng, ita, fra...)"
+              <input style={{ width: 56 }} value={subLang} title="Language, ISO code (eng, ita, fra...)"
                 onChange={(e) => setSubLang(e.target.value.trim().toLowerCase().slice(0, 3))} />
               <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                 <input type="checkbox" checked={subBurn} onChange={(e) => setSubBurn(e.target.checked)} />
-                burn in</label>
+                Burn in</label>
               {onSottotitoli && (
                 <button title="Save the track as an .srt file next to the output"
                   onClick={() => onSottotitoli(subTrack, (output.trim() || path).replace(/\.[^./\\]+$/, '') + '.srt')}>
-                  save .srt</button>
+                  Save .srt</button>
               )}
             </>}
           </div><span /></div>
@@ -519,10 +519,10 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
           </div>
         )}
       </>)}
-      <div className="row"><label>range only</label>
+      <div className="row"><label>Range only</label>
         <input type="checkbox" checked={range} onChange={(e) => setRange(e.target.checked)} /><span /></div>
       {range && (
-        <div className="row"><label>from / to</label>
+        <div className="row"><label>From / to</label>
           <div style={{ display: 'flex', gap: 6 }}>
             <input type="number" step="0.1" value={start} onChange={(e) => setStart(+e.target.value)} />
             <input type="number" step="0.1" value={end} onChange={(e) => setEnd(+e.target.value)} />
@@ -536,7 +536,7 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
 
       {onTimeline && (
         <div className="timeline-scambio">
-          <div className="row"><label>timeline</label>
+          <div className="row"><label>Timeline</label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {[['.fcpxml', 'FCPXML', 'Final Cut and DaVinci Resolve, every track'],
                 ['.otio', 'OTIO', 'OpenTimelineIO: Resolve, Premiere, Avid, every track'],
@@ -560,7 +560,7 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
           <div className="hint" style={{ marginTop: 7 }}>
             {job.state === 'done' && (
               <span style={{ color: 'var(--ok)' }}>
-                done: {job.output} ({job.mb} MB, {job.encoder}, {job.seconds_total}s)
+                Done: {job.output} ({job.mb} MB, {job.encoder}, {job.seconds_total}s)
               </span>
             )}
             {job.state === 'done' && job.warnings?.length > 0 && (

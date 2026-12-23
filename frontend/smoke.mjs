@@ -171,25 +171,25 @@ const afterClick = root.innerHTML
 
 const checks = [
   ['il + dei media apre la selezione file multipla del sistema', pickerOpened && picker.multiple],
-  ['selezione clip', afterClick.includes('position and scale')],
-  ['pannello transizione', afterClick.includes('out transition')],
-  ['tipi di transizione', afterClick.includes('wipe right')],
+  ['selezione clip', afterClick.includes('Position X')],
+  ['pannello transizione', afterClick.includes('>Transition<')],
+  ['tipi di transizione', afterClick.includes('Wipe right')],
   // il riquadro di trasformazione dipende dal layout dell'immagine, che jsdom
   // non calcola: la sua geometria e' verificata a parte in test-util.mjs
-  ['editor keyframe', afterClick.includes('keyframe at the playhead')],
+  ['editor keyframe', afterClick.includes('Keyframe at the playhead')],
   ['effetti della clip', afterClick.includes('Correzione colore')],
-  ['catalogo effetti', afterClick.includes('add effect')],
+  ['catalogo effetti', afterClick.includes('Add effect')],
   // l'ordine della catena cambia il risultato: dalla UI si deve poter cambiare
   ['ordine effetti', afterClick.includes('Move earlier in the chain')
     && afterClick.includes('Move later in the chain')],
-  ['barra strumenti', html.includes('export')],
+  ['barra strumenti', html.includes('Export')],
   ['elenco media', html.includes('clip.mp4')],
   ['tracce', html.includes('V1') && html.includes('A1')],
   ['clip in timeline', html.includes('class="clip')],
-  ['trasporto', html.includes('zoom')],
-  ['pannello progetto', html.includes('normalise') || html.includes('project')],
+  ['trasporto', html.includes('Zoom')],
+  ['pannello progetto', html.includes('Normalise') || html.includes('Project')],
   ['cartelle nel bin', html.includes('colonna sonora')],
-  ['schede monitor', html.includes('source')],
+  ['schede monitor', html.includes('Source')],
   ['striscia fotogrammi', afterClick.includes('background-image')],
   ['forma d onda', afterClick.includes('class="wave"')],
   ['volume traccia', html.includes('tvol')],
@@ -250,15 +250,18 @@ const chiesteDopo = chiamate.slice(primaDiretta)
 const fotogrammiDopo = richieste().length - fotogrammiPrima
 
 checks.push(
-  ['diretta: l interruttore cambia modo', modoPrima === 'exact'
-    && interruttore?.textContent.trim() === 'live'],
+  ['diretta: l interruttore cambia modo', modoPrima === 'Exact'
+    && interruttore?.textContent.trim() === 'Live'],
   ['diretta: compone con i media veri', conSorgente.length > 0],
   ['diretta: non renderizza niente', chiesteDopo.length === 0 && fotogrammiDopo === 0],
 )
 
 // ---- catalogo degli effetti ------------------------------------------------
-// Ogni effetto deve avere la sua icona: il catalogo e' a riquadri, e uno senza
-// disegno diventa un rettangolo con solo il nome.
+// Si apre da "Add effect". Ogni effetto deve avere la sua icona: una riga senza
+// disegno resta disallineata dalle altre.
+const aggiungiFx = root.querySelector('.aggiungi-fx')
+aggiungiFx.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+await new Promise((r) => setTimeout(r, 60))
 const schede = [...root.querySelectorAll('.fxcard')]
 const attesi = FAKE['/api/state'].effects.length
 const senzaIcona = schede.filter((c) => !c.querySelector('svg'))
@@ -303,31 +306,50 @@ const haApplicato = dopoHover.some((c) => c.url.includes('/api/op/add_effect'))
 const lib = FAKE['/api/state'].library
 const senzaIconaLib = []
 let voci = 0
-// il pannello sta dietro la scheda "libreria" del lato sinistro
+// il pannello sta dietro la scheda "Effects" del lato sinistro, a cartelle
 const schedaLib = [...root.querySelectorAll('.tabs button')]
-  .find((b) => b.textContent.trim() === 'library')
+  .find((b) => b.textContent.trim() === 'Effects')
 schedaLib?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
 await new Promise((r) => setTimeout(r, 60))
-for (const [scheda, quante] of [['look', lib.video.length], ['audio', lib.audio.length],
-  ['transitions', lib.transitions.length]]) {
-  const bottone = [...root.querySelectorAll('.tabs button')].find((b) => b.textContent.trim() === scheda)
-  bottone?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
-  await new Promise((r) => setTimeout(r, 60))
-  const righe = [...root.querySelectorAll('.preset')]
+/** Apre solo la cartella chiesta e ne restituisce le righe. */
+const cartella = async (nome) => {
+  for (const c of [...root.querySelectorAll('.albero-cartella')]) {
+    if ((c.getAttribute('aria-expanded') === 'true') !== c.textContent.startsWith(nome)) {
+      c.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+      await new Promise((r) => setTimeout(r, 30))
+    }
+  }
+  return [...root.querySelectorAll('.preset')]
+}
+const fx = FAKE['/api/state'].effects
+for (const [nome, quante] of [
+  ['Video effects', fx.filter((e) => e.kind === 'video').length],
+  ['Audio effects', fx.filter((e) => e.kind === 'audio').length],
+  ['Looks', lib.video.length], ['Audio presets', lib.audio.length], ['Transitions', lib.transitions.length]]) {
+  if (!quante) continue
+  const righe = await cartella(nome)
   voci += righe.length
-  if (righe.length !== quante) senzaIconaLib.push(`${scheda}: ${righe.length} voci invece di ${quante}`)
+  if (righe.length !== quante) senzaIconaLib.push(`${nome}: ${righe.length} voci invece di ${quante}`)
   for (const r of righe) {
-    if (!r.querySelector('.picon svg')) senzaIconaLib.push(`${scheda}: ${r.textContent.slice(0, 20)}`)
+    if (!r.querySelector('svg')) senzaIconaLib.push(`${nome}: ${r.textContent.slice(0, 20)}`)
   }
 }
+// scegliere e' guardare: un clic non tocca il progetto, il doppio clic applica
+const primaScelta = chiamate.length
+const rigaFx = (await cartella('Video effects'))[0]
+rigaFx.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+await new Promise((r) => setTimeout(r, 40))
+const applicati = () => chiamate.slice(primaScelta).filter((c) => c.url.includes('/api/op/add_effect')).length
+const dopoClic = applicati()
+rigaFx.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }))
+await new Promise((r) => setTimeout(r, 60))
+checks.push(['effetti: il clic sceglie, il doppio clic applica', dopoClic === 0 && applicati() === 1])
 
 // ---- libreria: grafiche pronte (add_block) ---------------------------------
 const clicGr = (el) => el?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
 const attesaGr = () => new Promise((r) => setTimeout(r, 60))
-clicGr([...root.querySelectorAll('.tabs button')].find((b) => b.textContent.trim() === 'graphics'))
-await attesaGr()
-const righeGr = [...root.querySelectorAll('.preset')]
-clicGr(righeGr.find((r) => r.textContent.includes('lower third')))
+const righeGr = await cartella('Titles and graphics')
+clicGr(righeGr.find((r) => r.textContent.includes('Lower third')))
 await attesaGr()
 const modulo = root.querySelector('.blockform')
 const campoNome = modulo?.querySelector('input[type=text]')
@@ -350,19 +372,19 @@ checks.push(
     corpoBlock.block === 'lower_third' && corpoBlock.vars?.nome === 'Anna Rossi'
     && !('colore' in (corpoBlock.vars || {}))],
 )
-clicGr(modulo?.querySelector('button.ghost'))
-await attesaGr()
 
 // ---- generare immagini e video: il dialogo mostra i servizi e cosa manca ---------
-clicGr([...root.querySelectorAll('button.act')].find((b) => b.textContent.trim() === 'generate'))
+clicGr([...root.querySelectorAll('.menubar-voce')].find((b) => b.textContent === 'Insert'))
+await attesaGr()
+clicGr([...root.querySelectorAll('.menu-voci button')].find((b) => b.textContent.startsWith('Generated image')))
 await attesaGr()
 const dlgGen = [...root.querySelectorAll('.modal, [role=dialog], .dialog')].find((d) => d.textContent.includes('Generate an image'))
 checks.push(
   ['generare: il dialogo elenca i due servizi', !!dlgGen && dlgGen.querySelectorAll('.prov').length === 2],
-  ['generare: dice cosa manca', !!dlgGen && dlgGen.textContent.includes('paste an OpenAI key')],
+  ['generare: dice cosa manca', !!dlgGen && dlgGen.textContent.includes('aste an OpenAI key')],
   ['generare: la chiave e un campo password', !!dlgGen?.querySelector('input[type=password]')],
 )
-clicGr([...(dlgGen?.querySelectorAll('button') || [])].find((b) => b.textContent.trim() === 'cancel'))
+clicGr([...(dlgGen?.querySelectorAll('button') || [])].find((b) => b.textContent.trim() === 'Cancel'))
 await attesaGr()
 
 checks.push(

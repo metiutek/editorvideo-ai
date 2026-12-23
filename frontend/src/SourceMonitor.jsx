@@ -79,7 +79,7 @@ export default function SourceMonitor({ media, tracks, run, setError, playhead, 
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
           onError={() => setError(`${media.name}: the browser cannot play this file, make its proxy first`)}
         />}
-        <div className="badge">source · {media.name}</div>
+        <div className="badge">Source · {media.name}</div>
         <div className="badge tc" style={{ left: 'auto', right: 12 }}>{fmt(t)} / {fmt(dur)}</div>
       </div>
 
@@ -90,8 +90,8 @@ export default function SourceMonitor({ media, tracks, run, setError, playhead, 
           type="range" min="0" max={Math.max(0.1, dur)} step="0.01" value={t}
           onChange={(e) => seek(+e.target.value)} style={{ flex: 1 }}
         />
-        <button onClick={() => segna('in')} disabled={immagine} title="Mark the in point (I)">in</button>
-        <button onClick={() => segna('out')} disabled={immagine} title="Mark the out point (O)">out</button>
+        <button onClick={() => segna('in')} disabled={immagine} title="Mark the in point (I)">In</button>
+        <button onClick={() => segna('out')} disabled={immagine} title="Mark the out point (O)">Out</button>
         <span className="hint" style={{ fontVariantNumeric: 'tabular-nums' }}>
           {fmt(mark.in)}–{fmt(mark.out)} · {len.toFixed(2)}s
         </span>
@@ -105,7 +105,7 @@ export default function SourceMonitor({ media, tracks, run, setError, playhead, 
           onClick={() => insert(playhead)}
           className="primary"
           title="Click: insert at the playhead · drag: pick the spot on the timeline"
-        >insert</button>
+        >Insert</button>
         <button className="icon" onClick={onClose} title="Close the source monitor">
           <Icon name="chiudi" />
         </button>

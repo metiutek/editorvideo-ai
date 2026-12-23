@@ -141,13 +141,16 @@ const clip = root.querySelector('.clip')
 clip.dispatchEvent(new W.PointerEvent('pointerdown', { bubbles: true, clientX: 40, clientY: 40 }))
 W.document.dispatchEvent(new W.PointerEvent('pointerup', { bubbles: true }))
 await attesa(50)
-const tab = [...root.querySelectorAll('.tabs button')].find((b) => b.textContent.includes('properties'))
+const tab = [...root.querySelectorAll('.tabs button')].find((b) => b.textContent.includes('Inspector'))
 tab.click()
 await attesa(100)
 
+root.querySelector('.aggiungi-fx').click()
+await attesa(50)
+
 const errori2 = []
 const card = root.querySelector('.fxcard')
-if (!card) { console.log('nessun riquadro effetto nel pannello'); process.exit(1) }
+if (!card) { console.log('"Add effect" non elenca niente'); process.exit(1) }
 card.dispatchEvent(new W.MouseEvent('mouseover', { bubbles: true }))
 await attesa(100)
 if (!card.isConnected) errori2.push("il riquadro e' stato ricreato al passaggio del mouse: il clic andrebbe perso")

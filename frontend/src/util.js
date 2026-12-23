@@ -7,6 +7,15 @@ export const fmt = (s) => {
   return `${neg ? '-' : ''}${m}:${sec.toFixed(1).padStart(4, '0')}`
 }
 
+/** Timecode HH:MM:SS:FF, come sui monitor di montaggio. A 29,97 i fotogrammi si contano a 30. */
+export const timecode = (s, fps = 30) => {
+  const base = Math.max(1, Math.round(fps))
+  const n = isFinite(s) ? Math.max(0, Math.round(s * fps)) : 0
+  const sec = Math.floor(n / base)
+  return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60, n % base]
+    .map((x) => String(x).padStart(2, '0')).join(':')
+}
+
 export const isKf = (v) => !!(v && typeof v === 'object' && Array.isArray(v.kf))
 
 // Valore del parametro al tempo t (stessa interpolazione del backend, per la UI).
@@ -241,11 +250,11 @@ export function conRitocco(project, ritocco) {
 export const FORMATI_VIDEO = [
   { id: '16:9', a: 16, b: 9, uso: 'YouTube, TV' },
   { id: '9:16', a: 9, b: 16, uso: 'Reels, Shorts, TikTok' },
-  { id: '1:1', a: 1, b: 1, uso: 'square feed' },
+  { id: '1:1', a: 1, b: 1, uso: 'Square feed' },
   { id: '4:5', a: 4, b: 5, uso: 'Instagram feed' },
-  { id: '4:3', a: 4, b: 3, uso: 'classic' },
-  { id: '3:4', a: 3, b: 4, uso: 'portrait' },
-  { id: '21:9', a: 21, b: 9, uso: 'cinema' },
+  { id: '4:3', a: 4, b: 3, uso: 'Classic' },
+  { id: '3:4', a: 3, b: 4, uso: 'Portrait' },
+  { id: '21:9', a: 21, b: 9, uso: 'Cinema' },
   { id: '2:3', a: 2, b: 3, uso: 'Pinterest' },
 ]
 

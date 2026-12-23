@@ -3,7 +3,7 @@ import { api } from './api.js'
 import Gizmo from './Gizmo.jsx'
 import LivePlayer from './LivePlayer.jsx'
 import useFrame from './useFrame.js'
-import { fmt, mostraEsatto } from './util.js'
+import { mostraEsatto } from './util.js'
 
 const SEGMENT = 12   // secondi renderizzati per volta durante la riproduzione
 // Il primo pezzo si aspetta da fermi, con il dito ancora sul tasto play: va
@@ -124,7 +124,7 @@ export default function Preview({
     <div className="preview">
       {empty ? (
         <div className="empty">
-          Empty timeline.<br />Import some files and drag them down here.
+          The timeline is empty.<br />Import media with Ctrl+I, then drag it onto a track.
         </div>
       ) : diretta && !prova ? (
         <>
@@ -134,14 +134,14 @@ export default function Preview({
           {approssimato && (
             esatto ? (
               <div className="badge sottile" title="Frame computed by ffmpeg, identical to the export.">
-                exact frame
+                Exact frame
               </div>
             ) : (
               <div className="badge sottile" title={
                 'During playback the browser does the compositing: glitch, warp, LUTs,'
                 + ' chroma key, glow, curves, wipes and slides are not shown.'
                 + '\nPause for the exact frame, or switch to "exact" to play it exactly.'}>
-                {playing ? 'approximate: pause to see the effects' : 'computing the exact frame…'}
+                {playing ? 'Approximate: pause to see the effects' : 'Computing the exact frame…'}
               </div>
             )
           )}
@@ -163,7 +163,7 @@ export default function Preview({
             onError={onVideoError}
             style={{ visibility: loading ? 'hidden' : 'visible' }}
           />
-          {loading && <div className="badge">preparing the preview…</div>}
+          {loading && <div className="badge">Preparing the preview…</div>}
         </>
       ) : (
         <>
@@ -172,17 +172,12 @@ export default function Preview({
             run={run} setError={setError} />
           {prova
             ? <div className="badge prova">{prova.label} — preview, not applied</div>
-            : frame.pending && <div className="badge sottile">updating…</div>}
+            : frame.pending && <div className="badge sottile">Updating…</div>}
         </>
       )}
       {pickArea && !empty && <AreaPicker onArea={onArea} onCancel={onCancelArea} />}
       {(failed || (frame.failed && !playing)) && (
-        <div className="badge">{failed || 'frame not available'}</div>
-      )}
-      {!empty && (!playing || diretta) && (
-        <div className="badge" style={{ left: 'auto', right: 12 }}>
-          {fmt(playhead)} / {fmt(duration)}
-        </div>
+        <div className="badge">{failed || 'Frame not available'}</div>
       )}
     </div>
   )
@@ -240,7 +235,7 @@ function AreaPicker({ onArea, onCancel }) {
   return (
     <div className="areapick" ref={ref} onPointerDown={down}>
       {box && <div className="areabox" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}
-      <div className="badge prova">draw a box around what you mean · Esc cancels</div>
+      <div className="badge prova">Draw a box around what you mean · Esc cancels</div>
     </div>
   )
 }

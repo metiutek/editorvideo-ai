@@ -59,10 +59,10 @@ Something wrong? `vedit doctor` tells you what is missing and how to fix it.
 
 1. **New project** (top bar → *new*): pick the format — 16:9 for YouTube, 9:16 for
    Reels/Shorts/TikTok, 1:1, 4:5… — and the quality. You can change it later from the
-   format button in the top bar.
-2. **Add your footage**: drag files onto the window, or search the web from the **web** tab
+   resolution in the status bar.
+2. **Add your footage**: drag files onto the window, or search the web from the **Web** tab
    on the left and click *add* on a photo or video.
-3. **Ask the assistant** (right panel → *assistant*): the first time, pick a model — if you
+3. **Ask the assistant** (right panel → *Assistant*): the first time, pick a model — if you
    have Claude Code installed there is nothing to configure. Then write what you want:
    *"make a 30-second vertical video with these clips, on the beat of the music, with
    titles"*. The edit appears on the timeline while it works; Ctrl+Z undoes anything.
@@ -270,11 +270,11 @@ Formats: any aspect ratio — `16:9`, `9:16` (reels, shorts, TikTok), `1:1`, `4:
 `4:3`, `3:4`, `21:9`, `2:3` — or an exact `WIDTHxHEIGHT`; `--size` sets the short side
 (720, 1080, 2160). The named presets still work: `1080p`, `1080p60`, `4k`, `720p`,
 `vertical`, `vertical60`, `square`. Change it later with `vedit format film.json 9:16 --fill`,
-from the format button in the top bar, or with `project_settings(format=...)` over MCP:
+from the resolution in the status bar, or with `project_settings(format=...)` over MCP:
 the timeline stays, the frame changes, and `--fill` crops the clips instead of leaving bars.
 
 **Cover.** The thumbnail you make elsewhere (an image editor, an image generator, the
-assistant) goes in the *cover* tab: full size in the video's format and small next to the
+assistant) goes in the *Cover* tab: full size in the video's format and small next to the
 title, as it looks in a feed, with a warning when its ratio differs from the video's or it is
 too small or too heavy for YouTube. *Make 6 from the video* builds cover options from the
 sharpest frames of the edit, with your title on them; click one to see it full screen, pick it,
@@ -374,57 +374,61 @@ and the rest).
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│  bar: new · open · save · ↶↷ · +video +audio +text · export          │
+│ File Edit Clip Insert View Help      project        Publish [Export] │
 ├───────────────┬──────────────────────────────────┬───────────────────┤
-│ media         │  program / source                │ properties        │
-│ library       │  ┌────────────────────────────┐  │ assistant         │
-│               │  │        preview             │  │                   │
-│  (tabs)       │  └────────────────────────────┘  │   (tabs)          │
-│               │  ▶ ⏮  0:01.2/0:13.0  zoom tracks │                   │
+│ Media         │  Program / Source                │ Inspector         │
+│ Effects       │  ┌────────────────────────────┐  │ Assistant         │
+│ Web           │  │        monitor             │  │ Scopes            │
+│               │  └────────────────────────────┘  │ Mixer             │
+│  (tabs)       │  00:00:01:06   |< < ▶ > >|       │ Cover   (tabs)    │
 │               ├──────────────────────────────────┤                   │
+│               │  tools · snapping · zoom         │                   │
 │               │  timeline: V3 V2 V1 A1 …         │                   │
-└───────────────┴──────────────────────────────────┴───────────────────┘
+├───────────────┴──────────────────────────────────┴───────────────────┤
+│ 1920 × 1080 (16:9) · 30 fps · 48 kHz · clips and tracks              │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
-Panels resize by dragging the dividers, and the sizes are remembered.
+Every command is in the **menu bar**, with its shortcut next to it. Panels resize by dragging the
+dividers, and the sizes are remembered.
 
-**1. Media.** `+` imports files *leaving them where they are*; **import folder** takes a whole
+**1. Media.** **Import** adds files *leaving them where they are*; **import folder** takes a whole
 folder with its subfolders (a camera card, a shoot of hundreds of files). Dragging files from the
 desktop **copies** them into `media/` next to the project (the browser does not hand over the
 source path): the copy goes in chunks, with progress and a stop button, and resumes where it left
-off — dropping the same files again does not copy them twice. For heavy shoots use `+`, which copies nothing. `📁+` creates a folder, which is just a label on the media.
+off — dropping the same files again does not copy them twice. For heavy shoots use **Import**, which copies nothing. The folder button creates a folder, which is just a label on the media.
 Click opens a media in the *source* monitor, double click appends it to the timeline, drag
 puts it exactly where you want.
 
-**2. Library.** Pre-tuned looks, audio chains and transitions, with a name instead of twenty
-parameters: colour looks (cinema teal & orange, black and white, warm sunset, faded film…),
-stylised (VHS, dream, censor), retouch (sharpen, clean up, vignette, stabilise); voice and
-music chains; dissolve, iris, wipe and slide in four directions. Click applies to the selected
-clip — a video look with nothing selected goes on the **master**, i.e. the whole video. Drag a
-preset **onto a clip** to apply it there. A preset is only a chain of effects: one Ctrl+Z
-undoes it and every parameter stays editable.
+**2. Effects.** One searchable tree with everything you can apply: video effects grouped by job
+(colour, repair, keying, stylise…), looks, transitions, titles and graphics, particles, audio
+effects and audio presets. Point at a video effect to preview it on the monitor, click to read what
+it does, then double-click, press **Apply** or drag it **onto a clip**. With nothing selected, video
+effects and looks go on the **master**, i.e. the whole video; the bottom of the panel says where it
+will land. A look is only a chain of effects: one Ctrl+Z undoes it and every parameter stays editable.
 
-**3. Monitor and preview.** Two tabs: *program* (the timeline) and *source* (one media alone).
+**3. Monitor and preview.** Two tabs: *Program* (the timeline) and *Source* (one media alone).
 When paused, the preview is the frame **rendered by ffmpeg**, so it is identical to the final
 result, effects included. ▶ plays 12-second segments while preparing the next one in the
-background; hit **proxy** in the top bar to make everything much faster. With a clip selected
+background; *View → Build proxies* makes everything much faster. With a clip selected
 you get the transform box: drag the image to move it, the corners to scale it. In the *source*
 monitor, `[` and `]` mark in and out, then **insert** puts just that piece at the playhead.
 
 **4. Timeline and tracks.** Track count is **not fixed**: a new project has one video and one
-audio track, and you add more with `+ video` / `+ audio`. Every track header carries: rename
-(double click), ▲▼ to reorder (for video, order **is** the stacking — higher = drawn on top),
-👁/🔊 hide or mute, **S** for solo, 🔒 lock (protects clips from moves, cuts, effects and
-deletion), ✕ delete, and a volume slider. A track excluded from the render is visibly faded
+audio track, and you add more with `+ Video` / `+ Audio`. Every track header carries: rename
+(double click), arrows to reorder (for video, order **is** the stacking — higher = drawn on top),
+hide or mute, **S** for solo, lock (protects clips from moves, cuts, effects and
+deletion), delete, and a volume slider. A track excluded from the render is visibly faded
 with a struck-through name; a locked one is hatched. Clips drag between tracks, edges trim,
 snapping catches other clips and the playhead, video clips show filmstrips and audio clips
 their waveform.
 
-**5. Properties.** With a clip selected: name, start, duration, in-point, framing, speed and
-reverse, fades, outgoing transition, position / scale / rotation / opacity, audio (gain in dB,
-pan, fades), effects. The **◆** button next to a parameter makes it **animated** and opens the
-keyframe editor, with times relative to the start of the clip. With nothing selected you get
-the project: resolution, fps, background, EBU R128 normalisation of the mix, master effects.
+**5. Inspector.** Collapsible sections for the selected clip: transform, compositing, audio, effects,
+fades and transition, speed, clip. Closed sections stay closed. **Add effect** opens a searchable
+list, and applied effects are listed in the order they work. The diamond next to a parameter makes
+it **animated** and opens the keyframe editor, with times relative to the start of the clip. With
+nothing selected you get the project: resolution, fps, background, EBU R128 normalisation of the
+mix, master effects.
 
 **6. Assistant.** Ask for a change in plain language and it happens on the project — "drop the
 first 2 seconds of the first clip", "dissolve between the two shots", "make an animated lower
@@ -445,7 +449,7 @@ appears in the timeline and undoes with Ctrl+Z, exactly like your own edit.
 Keys stay on your machine in `~/.vedit/llm.json`, never in the project file.
 
 *Point at things.* Under the message box: **instant** (the playhead), **span** (start, move,
-end), **clip** (the selected one, or "ask" in its properties), **area** (draw a box on the
+end), **clip** (the selected one, or "ask" in the inspector), **area** (draw a box on the
 frame). Each becomes a numbered chip; write "make the title in 2 bigger" and the model gets the
 reference with the actual frame in front of it — the area drawn in red, and its position
 already converted to the `x`/`y` that `set_transform` uses. Files (drag, paste a
@@ -571,7 +575,7 @@ frame interpolation for slow motion.
 vibrance, white balance (temperature and green–magenta tint) plus an automatic one,
 lift/gamma/gain per channel for shadows, midtones and highlights, levels, hue rotation,
 secondary correction of a single colour family (bluer sky, less yellow grass), curves, `.cube`
-LUTs, `match_color` between shots, `color_scopes`. **Scopes** in the editor's *scope* tab —
+LUTs, `match_color` between shots, `color_scopes`. **Scopes** in the editor's *Scopes* tab —
 waveform in IRE, RGB parade, vectorscope, log histogram — measured on the originals, not the
 proxies (`scope_image` for the agent). Every colour tool is checked by a test that
 renders it and looks at which way the pixels moved.
@@ -626,7 +630,7 @@ in one call, no CSS to write. 52 blocks in six families — titles (`lower_third
 `checklist`, `stat_card`, `steps`, `comparison`...), emphasis (`highlight_box`, `circle_highlight`,
 `arrow_pointer`, `marker_highlight`, `subscribe_button`, `alert_banner`), transitions
 (`color_wipe`, `flash_frame`, `iris_wipe`, `blinds_wipe`) and style (`letterbox`, `vignette`,
-`film_grain`, `light_leak`, `scanlines`, `viewfinder`). In the app: *library → graphics*, pick one, fill
+`film_grain`, `light_leak`, `scanlines`, `viewfinder`). In the app: *Effects → Titles and graphics*, pick one, fill
 in its text and add it at the playhead. [See them all, rendered by
 vedit itself](docs/blocchi/README.md). Every parameter has a default and is checked (a text is never read as HTML),
 sizes are relative so the same block looks right in 16:9, 9:16 and 1:1, and each one fades out
@@ -648,7 +652,7 @@ built or generated before that. An approved plan is saved next to the project.
 (optionally starting from an image, to keep the same subject across scenes) and imports it.
 Services: OpenAI or anything with the same `/images/generations` shape (also a local server),
 and fal.ai for images and video (Kling, Veo, Seedance, MiniMax... models are yours to set).
-Keys live in `~/.vedit/gen.json` — set them in the app (the *generate* button, which also lets you generate by hand) or with `vedit gen-setup fal --key …` — never in the project. It costs
+Keys live in `~/.vedit/gen.json` — set them in the app (*Insert → Generated image or video*, which also lets you generate by hand) or with `vedit gen-setup fal --key …` — never in the project. It costs
 credits, so it is never the agent's call: the editor asks you first, and the same request is
 never paid twice (the file is named after its fingerprint).
 
@@ -658,7 +662,7 @@ transparent, so the footage shows through. The page's clock is the clip's clock:
 animations and transitions, Web Animations, GSAP, `requestAnimationFrame` and `setTimeout`
 are all stepped one frame at a time, or define `window.veditRender = t => …` to draw each
 frame yourself. In the web UI the clip plays **live** in an iframe that follows the playhead,
-and you can edit its source in the properties panel while it plays. At render time Chromium
+and you can edit its source in the inspector while it plays. At render time Chromium
 steps through the same frames and captures them with alpha, so what you previewed is what you
 get.
 
@@ -686,7 +690,7 @@ comes out with six channels (AAC at double bitrate, Opus, PCM), an `.mp3` folds 
 `censor_speech`; `detect_subjects`, `track_mask`, `auto_reframe`, `remove_background`,
 `pin_to_subject`, `highlight_subject`.
 
-**Voiceover from text** — `generate_voice` (or the *voice* button) turns text into a voice on
+**Voiceover from text** — `generate_voice` (or *Insert → Voiceover*) turns text into a voice on
 a `VO` audio track: one line at the playhead, or many lines in one call, each starting after
 the previous. Engines: **OpenAI** and any service with the same `/audio/speech` shape —
 including local servers like Kokoro-FastAPI or LocalAI —, **ElevenLabs**, **Google Gemini**
@@ -720,7 +724,7 @@ tied to a Facebook page and an approved Meta app.
 **The web** — no fixed sites: `web_search` searches the whole web (pages, images, videos,
 news), `web_read` reads any page and lists its images and videos, `web_download` grabs any
 image, video or audio — video pages too, with yt-dlp — and imports it into the bin, folder
-`web`. The *web* tab in the left panel does the same by hand. Search works with no key
+`web`. The *Web* tab in the left panel does the same by hand. Search works with no key
 (DuckDuckGo, Bing for images) or with Brave, Tavily or your SearXNG. Every file's origin goes
 into `FONTI.md` next to the project: check the license before publishing. Local and private
 network addresses are always refused.

@@ -8,12 +8,13 @@ import Voce from './Voce.jsx'
 import Generazione from './Generazione.jsx'
 import Pubblica from './Pubblica.jsx'
 import Web from './Web.jsx'
+import BarraMenu from './BarraMenu.jsx'
 import Icon from './Icons.jsx'
 import Inspector from './Inspector.jsx'
 import Library from './Library.jsx'
 import MediaBin from './MediaBin.jsx'
 import Mixer from './Mixer.jsx'
-import { EditorParticelle, MenuParticelle } from './Particelle.jsx'
+import { EditorParticelle } from './Particelle.jsx'
 import Preview from './Preview.jsx'
 import Scopes from './Scopes.jsx'
 import Copertina from './Copertina.jsx'
@@ -23,7 +24,7 @@ import { GuidaTasti, MenuContestuale, NotaMarker } from './Guida.jsx'
 import { comandoDi, daDividere, leggiAppunti, scriviAppunti, sottoTestina, staScrivendo, tagli, vicino } from './scorciatoie.js'
 import { caricaTrascinati, importaPercorsi } from './caricamento.js'
 import { leggiTrascinati, useFineTrascinamento } from './trascina.js'
-import { allClips, clamp, conRitocco, findClip, fmt } from './util.js'
+import { allClips, clamp, conRitocco, findClip, fmt, natura, timecode } from './util.js'
 
 const round3 = (v) => Math.round(v * 1000) / 1000
 
@@ -112,14 +113,6 @@ export default function App() {
   const [source, setSource] = useState(null)     // media aperto nel monitor
   const [tab, setTab] = useState('program')      // program | source
   const [leftTab, setLeftTab] = useState('media')      // media | libreria | web
-  // il logo saluta al caricamento, a ogni cambio di scheda e quando si torna
-  // sulla scheda del browser: una chiave nuova rimonta l'img e riparte l'animazione
-  const [ritorni, setRitorni] = useState(0)
-  useEffect(() => {
-    const torna = () => { if (document.visibilityState === 'visible') setRitorni((n) => n + 1) }
-    document.addEventListener('visibilitychange', torna)
-    return () => document.removeEventListener('visibilitychange', torna)
-  }, [])
   // L'assistente e' il cuore dell'app: e' la scheda aperta di default. Se
   // l'utente preferisce le proprieta' la scelta resta fra una sessione e l'altra.
   const [rightTab, setRightTabState] = useState(() => {
@@ -144,7 +137,7 @@ export default function App() {
   // risponde nella chat, chiunque l'abbia fatta (chat, Claude Code, un agente MCP)
   const [domanda, setDomanda] = useState(null)
   const [sizes, setSizes] = useState(() => ({
-    bin: 250, inspector: 320, timeline: 300, trackH: 72, ...loadSizes(),
+    bin: 300, inspector: 330, timeline: 320, trackH: 64, ...loadSizes(),
   }))
   const playheadRef = useRef(0)
   // numero dell'ultima modifica applicata: una risposta arrivata in ritardo
@@ -227,17 +220,17 @@ export default function App() {
       if (ev.type === 'proxies') {
         // anche in caso di errore: altrimenti l'avviso "genero i proxy" resta li' per sempre
         setProxyPending(false)
-        if (ev.state === 'error') setError(`proxies failed: ${ev.error}`)
+        if (ev.state === 'error') setError(`Proxies failed: ${ev.error}`)
         else aggiorna()   // i media adesso hanno il proxy: le anteprime lo usano
       }
       if (ev.type === 'proxy_auto') {
         // file che il browser non sa riprodurre (DNxHR, ProRes, H.265...): il
         // server ne prepara da solo una copia leggera, intanto si vede nero
         if (ev.state === 'running') {
-          setBusy(`preparing the preview of ${ev.nome} (${ev.fatti + 1}/${ev.totale})`)
+          setBusy(`Preparing the preview of ${ev.nome} (${ev.fatti + 1}/${ev.totale})`)
         } else {
           setBusy(null)
-          if (ev.state === 'error') setError(`preview failed${ev.nome ? ` for ${ev.nome}` : ''}: ${ev.error}`)
+          if (ev.state === 'error') setError(`Preview failed${ev.nome ? ` for ${ev.nome}` : ''}: ${ev.error}`)
         }
       }
       // l'evento porta solo il numero: se e' piu' nuovo di quello che si vede,
@@ -310,13 +303,26 @@ export default function App() {
     api.applyPreset(presetId, clipId).then(applyState).catch((e) => setError(e.message)),
   [applyState])
 
+  /** Un effetto dal browser: sulla clip, o su tutto il video se non ce n'e' una scelta. */
+  const applyEffect = useCallback((effect, clipId) => {
+    const spec = sys?.effects?.find((e) => e.name === effect)
+    const clip = clipId && project ? findClip(project, clipId) : null
+    if (spec && clip && !natura(clip, project)[spec.kind]) {
+      setError(`${spec.label} works on ${spec.kind === 'audio' ? 'sound' : 'picture'}: ${clip.name || 'this clip'} has none`)
+      return
+    }
+    run('add_effect', { clip_id: clipId || null, effect })
+      .then(() => { setRightTab('props'); flash(`${spec?.label || effect} added to ${clip ? clip.name || 'the clip' : 'the whole video'}`, 1800) })
+      .catch((e) => setError(e.message))
+  }, [sys, project, run, setRightTab, flash])
+
   /**
    * Una transizione ha bisogno di sovrapposizione: se la clip dopo e' attaccata
    * la si accosta (crossfade), altrimenti si scopre lo sfondo (set_transition).
    */
   const applyTransition = useCallback((type, duration, clipId) => {
     const id = clipId ?? selected
-    if (!project || !id) { setError('select a clip first'); return }
+    if (!project || !id) { setError('Select a clip first'); return }
     const clip = findClip(project, id)
     if (!clip) return
     const track = project.tracks.find((t) => t.clips.some((c) => c.id === id))
@@ -343,7 +349,7 @@ export default function App() {
     return r
   } }
   const lavoraImport = async (lavoro) => {
-    if (fermaImport.current) { setError('an import is already running: wait for it to finish or stop it'); return }
+    if (fermaImport.current) { setError('An import is already running: wait for it to finish or stop it'); return }
     const ctrl = new AbortController()
     fermaImport.current = ctrl
     try {
@@ -405,25 +411,25 @@ export default function App() {
           testo, fmt: v.file.name.split('.').pop().toLowerCase(),
         })).then(sottotitoliImportati).catch((e) => setError(e.message))
       }
-    } else if (sub.length) setError('open or create a project before importing subtitles')
+    } else if (sub.length) setError('Open or create a project before importing subtitles')
     if (timeline.length && project) {
       for (const v of timeline) {
         v.file.text().then((testo) => api.importaTimeline(v.file.name, testo))
           .then(timelineImportata).catch((e) => setError(e.message))
       }
-    } else if (timeline.length) setError('open or create a project before importing a timeline')
+    } else if (timeline.length) setError('Open or create a project before importing a timeline')
     const voci = tutte
       .filter((v) => MEDIA_EXT.test(v.file.name))
       // ogni sottocartella trascinata resta tale nel bin, dentro quella su cui si e' lasciato
       .map((v) => ({ file: v.file, cartella: [folder, v.cartella].filter(Boolean).join('/') }))
     if (!voci.length) {
-      if (!timeline.length && !sub.length) setError('no media files recognised')
+      if (!timeline.length && !sub.length) setError('No media files recognised')
       return
     }
     if (!project) {
       // trascinare dei file e' il primo gesto naturale: senza progetto se ne
       // crea uno nella cartella proposta, col nome del primo file
-      if (!sys?.home) { setError('create a project first'); return }
+      if (!sys?.home) { setError('Create a project first'); return }
       const sep = sys.home.includes('\\') ? '\\' : '/'
       const nome = voci[0].file.name.replace(/\.[^.]+$/, '') || 'project'
       try {
@@ -487,7 +493,7 @@ export default function App() {
     const inCoda = (fn) => { codaAppunti.current = codaAppunti.current.then(fn).catch(fallito) }
     const incolla = (insert) => inCoda(() => {
       const pacco = leggiAppunti()
-      if (!pacco) { flash('the clipboard is empty: copy a clip first'); return }
+      if (!pacco) { flash('The clipboard is empty: copy a clip first'); return }
       const lungo = Math.max(...pacco.clips.map((v) => v.clip.start + v.clip.duration))
         - Math.min(...pacco.clips.map((v) => v.clip.start))
       const qui = playheadRef.current
@@ -550,10 +556,10 @@ export default function App() {
       incolla: () => incolla(false), 'incolla-inserendo': () => incolla(true),
       'incolla-attributi': () => {
         const pacco = leggiAppunti()
-        if (!pacco) { flash('copy a clip first, then paste its attributes here'); return }
-        if (!selezione.length) { flash('select the clips that receive the attributes'); return }
+        if (!pacco) { flash('Copy a clip first, then paste its attributes here'); return }
+        if (!selezione.length) { flash('Select the clips that receive the attributes'); return }
         run('paste_attributes', { source: pacco.clips[0].clip, clip_ids: selezione })
-          .then((ids) => flash(`attributes pasted on ${quante(ids.length)}`, 1500)).catch(fallito)
+          .then((ids) => flash(`Attributes pasted on ${quante(ids.length)}`, 1500)).catch(fallito)
       },
       duplica: () => conSel(() => run('duplicate_clips', { clip_ids: selezione }).then(setSelezione).catch(fallito)),
       tutto: () => setSelezione(allClips(project).map((c) => c.id)),
@@ -572,7 +578,7 @@ export default function App() {
       dividi: () => {
         const ids = daDividere(project, selezione, t)
         if (ids.length) dividi(ids)
-        else flash(selezione.length ? 'the playhead is outside the selected clip' : 'no clip under the playhead')
+        else flash(selezione.length ? 'The playhead is outside the selected clip' : 'No clip under the playhead')
       },
       'dividi-tutte': () => dividi(null),
       elimina: () => elimina(false), 'elimina-ripple': () => elimina(true),
@@ -590,8 +596,8 @@ export default function App() {
       'slide--': () => opClip('slide_clip', { delta: round3(-10 * step) }), 'slide++': () => opClip('slide_clip', { delta: round3(10 * step) }),
       accendi: () => opSel('enable_clips', { enabled: sel?.enabled === false }),
       collega: () => conSel(() => (sel?.link
-        ? run('unlink_clip', { clip_id: sel.id }).then(() => flash('picture and sound unlinked', 1500))
-        : run('link_clips', { clip_ids: selezione }).then(() => flash('linked', 1500))).catch(fallito)),
+        ? run('unlink_clip', { clip_id: sel.id }).then(() => flash('Picture and sound unlinked', 1500))
+        : run('link_clips', { clip_ids: selezione }).then(() => flash('Linked', 1500))).catch(fallito)),
       transizione: () => conSel(() => applyTransition('dissolve', 0.5)),
       regolazione: () => run('add_adjustment', { start: t, effects: [{ type: 'grade', params: {} }] })
         .then((c) => { setSelected(c.id); setRightTab('props') }).catch(fallito),
@@ -600,20 +606,20 @@ export default function App() {
       'segna-in': () => segna('a'), 'segna-out': () => segna('b'),
       'vai-in': () => salta(tratto?.a), 'vai-out': () => salta(tratto?.b),
       'togli-tratto': () => setTratto(null),
-      marker: () => run('add_marker', { t }).then(() => flash('marker added: double-click it to write a note', 2000)).catch(fallito),
+      marker: () => run('add_marker', { t }).then(() => flash('Marker added: double-click it to write a note', 2000)).catch(fallito),
       'marker+': () => salta(vicino(istantiMarker, t, 1)), 'marker-': () => salta(vicino(istantiMarker, t, -1)),
 
       'zoom+': () => setPxPerSec((p) => clamp(p * 1.25, ...ZOOM)), 'zoom-': () => setPxPerSec((p) => clamp(p / 1.25, ...ZOOM)),
       adatta: () => comandiTimeline.current.adatta?.(),
       aggancio: () => {
         setAggancio(!aggancio); scriviScelta('vedit.aggancio', aggancio ? 'no' : 'si')
-        flash(`snapping ${aggancio ? 'off' : 'on'}`, 1200)
+        flash(`Snapping ${aggancio ? 'off' : 'on'}`, 1200)
       },
 
       annulla: () => run('undo').catch(fallito), ripeti: () => run('redo').catch(fallito),
-      salva: () => run('save', {}).then(() => flash('project saved')).catch(fallito),
+      salva: () => run('save', {}).then(() => flash('Project saved')).catch(fallito),
       apri: () => setDialog('open'), importa: () => setDialog('import'),
-      esporta: () => (durata ? setDialog('render') : flash('nothing to export: the timeline is empty')),
+      esporta: () => (durata ? setDialog('render') : flash('Nothing to export: the timeline is empty')),
       guida: () => setDialog('guida'),
     }[id]
     return fn ? fn() !== false : false
@@ -655,38 +661,38 @@ export default function App() {
     if (menu.marker) {
       const m = menu.marker
       return [
-        { testo: 'edit the note…', icona: 'testo', fn: () => setNotaMarker(m) },
-        { testo: 'delete the marker', icona: 'cestino', danger: true,
+        { testo: 'Edit the note…', icona: 'testo', fn: () => setNotaMarker(m) },
+        { testo: 'Delete the marker', icona: 'cestino', danger: true,
           fn: () => run('remove_marker', { marker_id: m.id }).catch((e) => setError(e.message)) },
       ]
     }
     if (menu.traccia) {
       const tr = project.tracks.find((x) => x.id === menu.traccia)
       return [
-        v('incolla', 'paste here', 'copia', { spento: !appunti }),
-        v('incolla-inserendo', 'paste and push forward', 'copia', { spento: !appunti }),
+        v('incolla', 'Paste here', 'copia', { spento: !appunti }),
+        v('incolla-inserendo', 'Paste and push forward', 'copia', { spento: !appunti }),
         null,
-        { testo: 'select the clips of this track', icona: 'riquadro', spento: !tr?.clips.length,
+        { testo: 'Select the clips of this track', icona: 'riquadro', spento: !tr?.clips.length,
           fn: () => setSelezione(tr.clips.map((c) => c.id)) },
-        { testo: 'close the gaps', icona: 'libreria', spento: !tr?.clips.length || tr.locked,
+        { testo: 'Close the gaps', icona: 'libreria', spento: !tr?.clips.length || tr.locked,
           fn: () => run('close_gaps', { track_id: tr.id })
-            .then((n) => flash(n ? `${quante(n)} moved` : 'no gaps on this track')).catch((e) => setError(e.message)) },
-        null, v('marker', 'add a marker', 'memoria'), v('titolo', 'add a title', 'testo'), v('regolazione', 'add an adjustment layer', 'regolazione'),
+            .then((n) => flash(n ? `${quante(n)} moved` : 'No gaps on this track')).catch((e) => setError(e.message)) },
+        null, v('marker', 'Add a marker', 'memoria'), v('titolo', 'Add a title', 'testo'), v('regolazione', 'Add an adjustment layer', 'regolazione'),
       ]
     }
     const c = findClip(project, menu.clip)
     if (!c) return []
     return [
-      v('taglia', 'cut', 'taglia'), v('copia', 'copy', 'copia'), v('incolla', 'paste', 'copia', { spento: !appunti }),
-      v('incolla-attributi', 'paste attributes', 'color', { spento: !appunti }), v('duplica', 'duplicate', 'copia'),
+      v('taglia', 'Cut', 'taglia'), v('copia', 'Copy', 'copia'), v('incolla', 'Paste', 'copia', { spento: !appunti }),
+      v('incolla-attributi', 'Paste attributes', 'color', { spento: !appunti }), v('duplica', 'Duplicate', 'copia'),
       null,
-      v('dividi', 'split at the playhead', 'taglia', { spento: !daDividere(project, selezione, playheadRef.current).length }),
-      v('collega', c.link ? 'unlink picture and sound' : 'link picture and sound', 'link', { spento: !c.link && selezione.length < 2 }),
-      v('accendi', c.enabled === false ? 'turn on' : 'turn off', c.enabled === false ? 'occhio' : 'occhioNo'),
-      { testo: 'properties', icona: 'proprieta', fn: () => setRightTab('props') },
-      { testo: 'ask the assistant about it', icona: 'assistente', fn: () => aggiungiRif({ kind: 'clip', id: c.id }) },
+      v('dividi', 'Split at the playhead', 'taglia', { spento: !daDividere(project, selezione, playheadRef.current).length }),
+      v('collega', c.link ? 'Unlink picture and sound' : 'Link picture and sound', 'link', { spento: !c.link && selezione.length < 2 }),
+      v('accendi', c.enabled === false ? 'Turn on' : 'Turn off', c.enabled === false ? 'occhio' : 'occhioNo'),
+      { testo: 'Properties', icona: 'proprieta', fn: () => setRightTab('props') },
+      { testo: 'Ask the assistant about it', icona: 'assistente', fn: () => aggiungiRif({ kind: 'clip', id: c.id }) },
       null,
-      v('elimina', 'delete', 'cestino', { danger: true }), v('elimina-ripple', 'delete and close the gap', 'cestino', { danger: true }),
+      v('elimina', 'Delete', 'cestino', { danger: true }), v('elimina-ripple', 'Delete and close the gap', 'cestino', { danger: true }),
     ]
   }
 
@@ -700,9 +706,9 @@ export default function App() {
     if (!job || job.state === 'running' || jobVisto.current === job.id) return
     jobVisto.current = job.id
     if (dialog === 'render') return
-    if (job.state === 'done') flash(`exported: ${job.output}`, 6000)
-    else if (job.state === 'error') setError(`export failed: ${job.error}`)
-    else if (job.state === 'cancelled') flash('export stopped')
+    if (job.state === 'done') flash(`Exported: ${job.output}`, 6000)
+    else if (job.state === 'error') setError(`Export failed: ${job.error}`)
+    else if (job.state === 'cancelled') flash('Export stopped')
   }, [job, dialog, flash])
 
   /** Progetto appena creato o aperto: stato nuovo, testina e selezione a zero. */
@@ -766,6 +772,9 @@ export default function App() {
   const apriSorgente = useStabile((m) => { setPlaying(false); setSource(m); setTab('source') })
   const aggiungiBlocco = useStabile((block, vars) => run('add_block', { block, vars, start: playheadRef.current })
     .catch((e) => setError(e.message)))
+  const aggiungiParticelle = useStabile((kind) => run('add_particles', { kind, start: playheadRef.current, duration: 5 })
+    .then((c) => setSelected(c.id)).catch((e) => setError(e.message)))
+  const particelleSuMisura = useStabile(() => setDialog('particelle'))
   const transizioneScelta = useStabile((type, dur) => applyTransition(type, dur))
   const vai = useStabile(seek)
   const nuoviStili = useStabile((l) => setSys((x) => (x ? { ...x, stili: l } : x)))
@@ -781,6 +790,78 @@ export default function App() {
   })
   const ciclo = useMemo(() => (inCiclo ? { a: tratto?.a ?? 0, b: tratto?.b ?? (project?.duration || 0) } : null),
     [inCiclo, tratto, project?.duration])
+  const fps = project?.settings?.fps || 30
+  const inserisci = (op, args) => run(op, { start: playheadRef.current, ...args })
+    .then((c) => c?.id && setSelected(c.id)).catch((e) => setError(e.message))
+  const cambiaDiretta = () => setDiretta((d) => { scriviScelta('vedit.diretta', d ? 'no' : 'si'); return !d })
+
+  // la barra dei menu: ogni comando passa da ``esegui``, lo stesso dei tasti
+  const barra = () => {
+    const c = (id, testo, extra) => ({ id, testo, fn: () => esegui(id), spento: !project, ...extra })
+    const conClip = { spento: !selezione.length }
+    const pieno = !!project?.duration
+    const scheda = (t, testo) => ({ testo, attivo: rightTab === t, fn: () => setRightTab(t) })
+    return [
+      ['File', [
+        { testo: 'New project…', fn: () => setDialog('new') },
+        c('apri', 'Open project…', { spento: false }),
+        c('salva', 'Save'),
+        { testo: 'Close project', spento: !project, fn: chiudiProgetto },
+        null,
+        c('importa', 'Import media…'),
+        { testo: 'Video format…', spento: !project, fn: () => setDialog('formato') },
+        null,
+        c('esporta', 'Export…', { spento: !pieno }),
+        { testo: 'Publish…', spento: !project, fn: () => setDialog('pubblica'), aiuto: 'Send an exported video to YouTube or TikTok' },
+        null,
+        { testo: 'Project trash…', fn: () => setDialog('cestino') },
+      ]],
+      ['Edit', [
+        c('annulla', 'Undo'), c('ripeti', 'Redo'), null,
+        c('taglia', 'Cut', conClip), c('copia', 'Copy', conClip), c('incolla', 'Paste'),
+        c('incolla-inserendo', 'Paste and push forward'), c('incolla-attributi', 'Paste attributes', conClip),
+        c('duplica', 'Duplicate', conClip), null,
+        c('elimina', 'Delete'), c('elimina-ripple', 'Delete and close gap'), null,
+        c('tutto', 'Select all'), c('niente', 'Deselect', conClip),
+      ]],
+      ['Clip', [
+        c('dividi', 'Split at playhead'), c('dividi-tutte', 'Split all tracks at playhead'), null,
+        c('ripple-testa', 'Trim start to playhead', conClip), c('ripple-coda', 'Trim end to playhead', conClip), null,
+        c('collega', selectedClip?.link ? 'Unlink picture and sound' : 'Link picture and sound', conClip),
+        c('accendi', selectedClip?.enabled === false ? 'Enable' : 'Disable', conClip),
+        c('transizione', 'Dissolve at the end', conClip),
+      ]],
+      ['Insert', [
+        c('titolo', 'Title'), c('regolazione', 'Adjustment layer'),
+        { testo: 'HTML graphic', spento: !project, fn: () => inserisci('add_html', { duration: 4 }),
+          aiuto: 'An HTML, CSS and JavaScript page as a clip' },
+        { testo: 'Custom particles…', spento: !project, fn: particelleSuMisura }, null,
+        { testo: 'Voiceover…', spento: !project, fn: () => setDialog('voce') },
+        { testo: 'Generated image or video…', spento: !project, fn: () => setDialog('genera') }, null,
+        c('marker', 'Marker'),
+        { testo: 'Video track', spento: !project, fn: () => run('add_track', { kind: 'video' }).catch((e) => setError(e.message)) },
+        { testo: 'Audio track', spento: !project, fn: () => run('add_track', { kind: 'audio' }).catch((e) => setError(e.message)) },
+      ]],
+      ['View', [
+        scheda('props', 'Inspector'), scheda('chat', 'Assistant'), scheda('scope', 'Scopes'),
+        scheda('mixer', 'Mixer'), scheda('cover', 'Cover'), null,
+        c('zoom+', 'Zoom in'), c('zoom-', 'Zoom out'), c('adatta', 'Fit timeline', { spento: !pieno }),
+        c('aggancio', 'Snapping', { attivo: aggancio }), null,
+        { testo: 'Live preview', attivo: diretta, fn: cambiaDiretta, aiuto: 'Off: every frame is rendered exactly as in the export' },
+        { testo: 'Loop playback', attivo: inCiclo, spento: !pieno || !diretta, fn: () => setInCiclo((x) => !x) },
+        c('schermo', 'Full-screen monitor'), null,
+        { testo: 'Build proxies', spento: !project || proxyPending, fn: costruisciProxy, aiuto: 'Low-resolution copies: much faster previews' },
+      ]],
+      ['Help', [
+        c('guida', 'Keyboard shortcuts', { spento: false }),
+        { testo: 'metiu.xyz', fn: () => window.open('https://metiu.xyz/', '_blank', 'noreferrer') },
+      ]],
+    ]
+  }
+  const costruisciProxy = () => {
+    setProxyPending(true)
+    api.buildProxies().catch((e) => { setProxyPending(false); setError(e.message) })
+  }
   const divisibili = project ? daDividere(project, selezione, playhead).length : 0
 
   return (
@@ -812,94 +893,28 @@ export default function App() {
       }}
     >
       <div className="topbar">
-        <span className="name"><img key={`${tab}.${leftTab}.${rightTab}.${ritorni}`}
-          src="/logo.svg" alt="" className="marchio" />vedit</span>
-        {/* gli strumenti si restringono (etichette via, poi scorrimento) invece
-            di spingere fuori dallo schermo export, che sta in fondo alla riga */}
-        <div className="strumenti">
-        <button className="ghost" onClick={() => setDialog('new')}>
-          <Icon name="nuovo" />new</button>
-        <button className="ghost" onClick={() => setDialog('open')}>
-          <Icon name="apri" />open</button>
-        <button className="ghost" disabled={!project} onClick={() => run('save', {})
-          .then(() => flash('project saved')).catch((e) => setError(e.message))}>
-          <Icon name="salva" />save</button>
-
-        <span className="sep" />
-        <button className="icon" disabled={!project} title="Undo (Ctrl+Z)"
-          onClick={() => run('undo').catch((e) => setError(e.message))}><Icon name="annulla" /></button>
-        <button className="icon" disabled={!project} title="Redo (Ctrl+Y)"
-          onClick={() => run('redo').catch((e) => setError(e.message))}><Icon name="ripeti" /></button>
-
-        <span className="sep" />
-        <button className="ghost act sky" disabled={!project} title="New video track"
-          onClick={() => run('add_track', { kind: 'video' }).catch((e) => setError(e.message))}>
-          <Icon name="video" />video</button>
-        <button className="ghost act mint" disabled={!project} title="New audio track"
-          onClick={() => run('add_track', { kind: 'audio' }).catch((e) => setError(e.message))}>
-          <Icon name="audio" />audio</button>
-        <button className="ghost act grape" disabled={!project} title="Title at the playhead"
-          onClick={() => run('add_text', { text: 'Text', start: playhead, duration: 3 })
-            .then((c) => setSelected(c.id)).catch((e) => setError(e.message))}>
-          <Icon name="testo" />title</button>
-        <button className="ghost act sun" disabled={!project}
-          title="Animated HTML/CSS/JS graphics at the playhead: plays live right here"
-          onClick={() => run('add_html', { start: playhead, duration: 4 })
-            .then((c) => setSelected(c.id)).catch((e) => setError(e.message))}>
-          <Icon name="codice" />graphics</button>
-        <button className="ghost act grape" disabled={!project}
-          title="Adjustment layer: one colour grade for everything below it, from the playhead on"
-          onClick={() => run('add_adjustment', { start: playhead, effects: [{ type: 'grade', params: {} }] })
-            .then((c) => { setSelected(c.id); setRightTab('props') }).catch((e) => setError(e.message))}>
-          <Icon name="regolazione" />adjust</button>
-        <button className="ghost act mint" disabled={!project}
-          title="Voiceover from text: AI or local text-to-speech, at the playhead"
-          onClick={() => setDialog('voce')}>
-          <Icon name="voce" />voice</button>
-        <button className="ghost act sky" disabled={!project}
-          title="Generate an image or a video from a prompt (uses your fal.ai or OpenAI key)"
-          onClick={() => setDialog('genera')}>
-          <Icon name="immagine" />generate</button>
-        <MenuParticelle disabled={!project}
-          onAggiungi={(kind) => run('add_particles', { kind, start: playhead, duration: 5 })
-            .then((c) => setSelected(c.id)).catch((err) => setError(err.message))}
-          onSuMisura={() => setDialog('particelle')} />
-        </div>
-
-        <button className="icon" title="Keyboard shortcuts (?)" aria-label="keyboard shortcuts"
-          onClick={() => setDialog('guida')}><Icon name="tastiera" /></button>
+        <span className="name">vedit</span>
+        <BarraMenu menu={barra()} />
         <span className="spacer" />
         {project && raccolta && (
           <button className="ghost ch-badge" title={`Collection: ${raccolta.path}
 Its memory and reference images reach the assistant in every video`}
-            onClick={() => setRaccoltaAperta(raccolta.path)}>
-            <Icon name="raccolta" />{raccolta.name}</button>
+            onClick={() => setRaccoltaAperta(raccolta.path)}>{raccolta.name}</button>
         )}
-        {project && (
-          <button className="ghost" title="Video format: 16:9, 9:16, 1:1, 4:5…"
-            onClick={() => setDialog('formato')}>
-            {project.settings.format || project.settings.resolution}
-          </button>
-        )}
-        <span className="path nome-progetto" title={path || ''}>{project ? project.name : 'no project'}</span>
+        {project && raccolta && <span className="barra-divisa">/</span>}
+        <span className="path nome-progetto" title={path || ''}>{project ? project.name : 'No project'}</span>
         {project && path && (
           <MenuProgetto path={path} name={project.name} raccolte={sys?.raccolte} setError={setError}
             flash={flash} onFatto={progettiCambiati} onChiudi={chiudiProgetto}
             titolo="This project: rename, duplicate, move, delete, close" />
         )}
-        <button className="ghost" disabled={!project || proxyPending}
-          title="Make low-resolution copies: much faster previews"
-          onClick={() => {
-            setProxyPending(true)
-            api.buildProxies().catch((e) => { setProxyPending(false); setError(e.message) })
-          }}>
-          <Icon name="proxy" />proxy</button>
+        <span className="spacer" />
         <button className="ghost" disabled={!project}
           title="Publish an exported video to YouTube or TikTok"
-          onClick={() => setDialog('pubblica')}><Icon name="pubblica" />publish</button>
+          onClick={() => setDialog('pubblica')}>Publish</button>
         <button className="primary esporta" disabled={!project || !project.duration}
-          title={project && !project.duration ? 'Nothing to export: the timeline is empty' : 'Export the video'}
-          onClick={() => setDialog('render')}><Icon name="esporta" />export</button>
+          title={project && !project.duration ? 'Nothing to export: the timeline is empty' : 'Export the video (Ctrl+E)'}
+          onClick={() => setDialog('render')}>Export</button>
       </div>
 
       <div className="middle">
@@ -907,12 +922,13 @@ Its memory and reference images reach the assistant in every video`}
           <div className="panel">
             <div className="tabs">
               <button className={leftTab === 'media' ? 'on' : ''}
-                onClick={() => setLeftTab('media')}><Icon name="video" />media</button>
+                onClick={() => setLeftTab('media')}>Media</button>
               <button className={leftTab === 'libreria' ? 'on' : ''}
-                onClick={() => setLeftTab('libreria')}><Icon name="libreria" />library</button>
+                title="Effects, looks, transitions, titles and generators"
+                onClick={() => setLeftTab('libreria')}>Effects</button>
               <button className={leftTab === 'web' ? 'on' : ''} disabled={!project}
                 title="Search the web for images, videos and facts"
-                onClick={() => setLeftTab('web')}><Icon name="cerca" />web</button>
+                onClick={() => setLeftTab('web')}>Web</button>
             </div>
             {leftTab === 'web' && project ? (
               <Web run={run} setError={setError} flash={flash} />
@@ -922,12 +938,11 @@ Its memory and reference images reach the assistant in every video`}
                 onImport={importaFile} ask={ask}
                 onOpenSource={apriSorgente} />
             ) : (
-              <LibraryM library={sys?.library} blocks={sys?.blocchi} clip={selectedClip} setError={setError}
+              <LibraryM library={sys?.library} blocks={sys?.blocchi} effects={sys?.effects} clip={selectedClip} setError={setError}
+                onEffect={applyEffect} onParticelle={aggiungiParticelle} onSuMisura={particelleSuMisura}
                 onProva={setProvaFx} onPreset={applyPreset} onBlock={aggiungiBlocco}
                 onTransition={transizioneScelta} />
             )}
-            <a className="firma" href="https://metiu.xyz/" target="_blank" rel="noreferrer">
-              made by metiu.xyz</a>
           </div>
         </div>
         <Divider onDrag={(dx) => setSizes((s) => ({ ...s, bin: clamp(s.bin + dx, 190, 520) }))} />
@@ -935,18 +950,18 @@ Its memory and reference images reach the assistant in every video`}
         <div className="center">
           <div className="tabs">
             <button className={tab === 'program' ? 'on' : ''} onClick={() => setTab('program')}>
-              program
+              Program
             </button>
             <button className={tab === 'source' ? 'on' : ''} disabled={!source}
               onClick={() => setTab('source')}>
-              source{source ? `: ${source.name}` : ''}
+              Source{source ? `: ${source.name}` : ''}
             </button>
             <span className="spacer" />
           </div>
 
           {!sys ? (
             <div className="preview"><div className="empty">
-              <Icon name="attesa" className="spin" /> connecting to the server…
+              <Icon name="attesa" className="spin" /> Connecting to the server…
             </div></div>
           ) : !project ? (
             <div className="preview" />
@@ -967,80 +982,90 @@ Its memory and reference images reach the assistant in every video`}
           )}
 
           <div className="transport">
-            <button className="icon" title="Back to start (Home)"
-              onClick={() => seek(0)} disabled={!project}><Icon name="inizio" /></button>
-            <button className="icon" title={playing ? 'Pause (space)' : 'Play (space)'}
-              onClick={() => setPlaying((p) => !p)} disabled={!project?.duration}>
-              <Icon name={playing ? 'pausa' : 'play'} size={17} />
-            </button>
-            <button className={`icon ${inCiclo ? 'on' : ''}`} aria-pressed={inCiclo} disabled={!project?.duration || !diretta}
-              title={diretta ? 'Loop the in/out range, or the whole video' : 'Looping works in live mode'}
-              onClick={() => setInCiclo((c) => !c)}><Icon name="ciclo" /></button>
-            <button className="icon" disabled={!project} title="Full-screen monitor (F)"
-              onClick={() => esegui('schermo')}><Icon name="espandi" /></button>
-            {playing && velocita > 1 && <span className="hint">{velocita}x</span>}
-            <span className="time">
-              <b>{fmt(playhead)}</b> / {fmt(project?.duration || 0)}
-            </span>
-
-            <button
-              className={`modo ${diretta ? 'on' : ''}`}
-              title={diretta
-                ? 'Live: the browser composites it, no waiting. Some effects are not shown.'
-                : 'Exact: rendered by ffmpeg, identical to the final file, but it needs preparing.'}
-              onClick={() => setDiretta((d) => {
-                try { localStorage.setItem('vedit.diretta', d ? 'no' : 'si') } catch { /* session only */ }
-                return !d
-              })}>
-              {diretta ? 'live' : 'exact'}
-            </button>
-
-            <span className="sep" />
-            <button className="icon" disabled={!divisibili}
-              title={divisibili ? 'Split at the playhead (S)' : 'Move the playhead inside a clip to split it (S)'}
-              onClick={() => esegui('dividi')}><Icon name="taglia" /></button>
-            <button className="icon danger" disabled={!selezione.length}
-              title={selezione.length > 1 ? `Delete ${selezione.length} clips (Del)` : 'Delete the clip (Del)'}
-              onClick={() => esegui('elimina')}><Icon name="cestino" /></button>
-            <button className="icon" disabled={!project} title="Marker at the playhead (M)"
-              onClick={() => esegui('marker')}><Icon name="memoria" /></button>
-            <button className={`icon ${aggancio ? 'on' : ''}`} disabled={!project} aria-pressed={aggancio}
-              title={`Snapping ${aggancio ? 'on' : 'off'} (N)`}
-              onClick={() => esegui('aggancio')}><Icon name="calamita" /></button>
-            {tratto && (
-              <button className="ghost tratto-info" title="In/out range: playback loop, export and Shift+Del use it. Click to clear (Alt+X)"
-                onClick={() => setTratto(null)}>
-                {fmt(tratto.a ?? 0)} – {fmt(tratto.b ?? (project?.duration || 0))}<Icon name="chiudi" size={12} /></button>
-            )}
-            {selezione.length > 1 && <span className="hint">{selezione.length} selected</span>}
-
-            <span className="spacer" />
-            <span className="ctl">
-              <span>zoom</span>
-              {/* scala logaritmica: ogni tratto del cursore ingrandisce uguale */}
-              <input type="range" min={Math.log(ZOOM[0])} max={Math.log(ZOOM[1])} step="0.01"
-                value={Math.log(pxPerSec)} style={{ width: 120 }}
-                title="Timeline time scale (Ctrl + wheel)" aria-label="timeline zoom"
-                onChange={(e) => setPxPerSec(Math.exp(+e.target.value))} />
-              <button className="icon sm" disabled={!project?.duration} title="Fit the whole timeline (Shift+Z)"
-                onClick={() => esegui('adatta')}><Icon name="riquadro" size={14} /></button>
-            </span>
-            <span className="ctl">
-              <span>tracks</span>
-              {/* il minimo e' l'altezza sotto la quale i comandi della testata
-                  non ci starebbero piu': due righe da 18px, spazi e margini */}
-              <input type="range" min="44" max="140" step="2" value={sizes.trackH}
-                style={{ width: 84 }} title="Track height: lower it to see more tracks"
-                onChange={(e) => setSizes((s) => ({ ...s, trackH: +e.target.value }))} />
+            <span className="time" title="Playhead">{timecode(playhead, fps)}</span>
+            <div className="comandi-play">
+              <button className={`icon ${inCiclo ? 'on' : ''}`} aria-pressed={inCiclo} disabled={!project?.duration || !diretta}
+                title={diretta ? 'Loop the in/out range, or the whole video' : 'Looping works in live mode'}
+                onClick={() => setInCiclo((c) => !c)}><Icon name="ciclo" size={15} /></button>
+              <button className="icon" title="Go to start (Home)" disabled={!project}
+                onClick={() => esegui('inizio')}><Icon name="inizio" size={15} /></button>
+              <button className="icon" title="Previous frame (←)" disabled={!project?.duration}
+                onClick={() => esegui('fotogramma-')}><Icon name="passoIndietro" size={15} /></button>
+              <button className="icon play" title={playing ? 'Pause (Space)' : 'Play (Space)'} disabled={!project?.duration}
+                onClick={() => setPlaying((p) => !p)}><Icon name={playing ? 'pausa' : 'play'} size={18} /></button>
+              <button className="icon" title="Next frame (→)" disabled={!project?.duration}
+                onClick={() => esegui('fotogramma+')}><Icon name="passoAvanti" size={15} /></button>
+              <button className="icon" title="Go to end (End)" disabled={!project}
+                onClick={() => esegui('fine')}><Icon name="fine" size={15} /></button>
+              <button className="icon" disabled={!project} title="Full-screen monitor (F)"
+                onClick={() => esegui('schermo')}><Icon name="espandi" size={15} /></button>
+            </div>
+            <span className="transport-destra">
+              {playing && velocita > 1 && <span className="hint">{velocita}x</span>}
+              <button className={`modo ${diretta ? 'on' : ''}`}
+                title={diretta
+                  ? 'Live: the browser composites it, no waiting. Some effects are not shown.'
+                  : 'Exact: rendered by ffmpeg, identical to the final file, but it needs preparing.'}
+                onClick={cambiaDiretta}>{diretta ? 'Live' : 'Exact'}</button>
+              <span className="time durata" title="Duration">{timecode(project?.duration || 0, fps)}</span>
             </span>
           </div>
 
           <Divider horizontal
             onDrag={(dy, max) => setSizes((s) => ({ ...s, timeline: clamp(Math.min(max, s.timeline) - dy, 120, max) }))} />
-          <div style={{ height: sizes.timeline, maxHeight: 'max(120px, 60%)', flex: 'none', display: 'flex', minHeight: 0 }}>
+          <div className="zona-timeline" style={{ height: sizes.timeline }}>
+            <div className="barra-timeline">
+              <button className="icon" disabled={!project} title="Undo (Ctrl+Z)" onClick={() => esegui('annulla')}>
+                <Icon name="annulla" size={15} /></button>
+              <button className="icon" disabled={!project} title="Redo (Ctrl+Y)" onClick={() => esegui('ripeti')}>
+                <Icon name="ripeti" size={15} /></button>
+              <span className="sep" />
+              <button className="icon" disabled={!divisibili}
+                title={divisibili ? 'Split at the playhead (S)' : 'Move the playhead inside a clip to split it (S)'}
+                onClick={() => esegui('dividi')}><Icon name="taglia" size={15} /></button>
+              <button className="icon" disabled={!selezione.length}
+                title={selezione.length > 1 ? `Delete ${selezione.length} clips (Del)` : 'Delete the clip (Del)'}
+                onClick={() => esegui('elimina')}><Icon name="cestino" size={15} /></button>
+              <span className="sep" />
+              <button className="icon" disabled={!project} title="Title at the playhead (T)"
+                onClick={() => esegui('titolo')}><Icon name="testo" size={15} /></button>
+              <button className="icon" disabled={!project} title="Adjustment layer at the playhead (Shift+T)"
+                onClick={() => esegui('regolazione')}><Icon name="regolazione" size={15} /></button>
+              <button className="icon" disabled={!project} title="Marker at the playhead (M)"
+                onClick={() => esegui('marker')}><Icon name="memoria" size={15} /></button>
+              <span className="sep" />
+              <button className={`icon ${aggancio ? 'on' : ''}`} disabled={!project} aria-pressed={aggancio}
+                title={`Snapping ${aggancio ? 'on' : 'off'} (N)`}
+                onClick={() => esegui('aggancio')}><Icon name="calamita" size={15} /></button>
+              {tratto && (
+                <button className="ghost tratto-info" title="In/out range: playback loop, export and Shift+Del use it. Click to clear (Alt+X)"
+                  onClick={() => setTratto(null)}>
+                  {timecode(tratto.a ?? 0, fps)} – {timecode(tratto.b ?? (project?.duration || 0), fps)}<Icon name="chiudi" size={12} /></button>
+              )}
+              {selezione.length > 1 && <span className="hint">{selezione.length} selected</span>}
+              <span className="spacer" />
+              <label className="ctl">
+                <span>Tracks</span>
+                {/* il minimo e' l'altezza sotto la quale i comandi della testata
+                    non ci starebbero piu': due righe da 18px, spazi e margini */}
+                <input type="range" min="44" max="140" step="2" value={sizes.trackH}
+                  style={{ width: 70 }} title="Track height: lower it to see more tracks"
+                  onChange={(e) => setSizes((s) => ({ ...s, trackH: +e.target.value }))} />
+              </label>
+              <label className="ctl">
+                <span>Zoom</span>
+                {/* scala logaritmica: ogni tratto del cursore ingrandisce uguale */}
+                <input type="range" min={Math.log(ZOOM[0])} max={Math.log(ZOOM[1])} step="0.01"
+                  value={Math.log(pxPerSec)} style={{ width: 120 }}
+                  title="Timeline time scale (Ctrl + wheel)" aria-label="timeline zoom"
+                  onChange={(e) => setPxPerSec(Math.exp(+e.target.value))} />
+              </label>
+              <button className="icon" disabled={!project?.duration} title="Fit the whole timeline (Shift+Z)"
+                onClick={() => esegui('adatta')}><Icon name="adatta" size={15} /></button>
+            </div>
             <Timeline project={project} playhead={playhead} seek={seek} pxPerSec={pxPerSec}
               selected={selected} setSelected={setSelected} run={run} setError={setError}
-              onPreset={applyPreset} onTransition={applyTransition} trackH={sizes.trackH}
+              onPreset={applyPreset} onEffect={applyEffect} onTransition={applyTransition} trackH={sizes.trackH}
               ask={ask} playing={playing} selezione={selezione} setSelezione={setSelezione}
               setPxPerSec={setPxPerSec} aggancio={aggancio} tratto={tratto} comandi={comandiTimeline}
               onMenu={apriMenu} onMarker={setNotaMarker} tagliate={tagliate} />
@@ -1051,16 +1076,14 @@ Its memory and reference images reach the assistant in every video`}
         <div className="colonna destra" style={{ width: sizes.inspector, flex: '0 1 auto', display: 'flex', minWidth: 240 }}>
           <div className="panel">
             <div className="tabs destra">
-              <button className={rightTab === 'chat' ? 'on' : ''}
-                onClick={() => setRightTab('chat')}><Icon name="assistente" />assistant</button>
-              <button className={rightTab === 'props' ? 'on' : ''}
-                onClick={() => setRightTab('props')}><Icon name="proprieta" />properties</button>
-              <button className={rightTab === 'scope' ? 'on' : ''} title="Waveform, parade, vectorscope, histogram"
-                onClick={() => setRightTab('scope')}><Icon name="color" />scope</button>
-              <button className={rightTab === 'mixer' ? 'on' : ''} title="Faders, mute/solo, meters, stereo or 5.1"
-                onClick={() => setRightTab('mixer')}><Icon name="altoparlante" />mixer</button>
-              <button className={rightTab === 'cover' ? 'on' : ''} title="The video's thumbnail, made elsewhere: full size and as it looks in a feed"
-                onClick={() => setRightTab('cover')}><Icon name="immagine" />cover</button>
+              {[['props', 'Inspector', 'Properties of the selected clip, or of the project'],
+                ['chat', 'Assistant', 'Ask for a change in your own words'],
+                ['scope', 'Scopes', 'Waveform, parade, vectorscope, histogram'],
+                ['mixer', 'Mixer', 'Faders, mute and solo, meters, stereo or 5.1'],
+                ['cover', 'Cover', 'The thumbnail of the video, full size and as it looks in a feed'],
+              ].map(([id, nome, aiuto]) => (
+                <button key={id} className={rightTab === id ? 'on' : ''} title={aiuto} onClick={() => setRightTab(id)}>{nome}</button>
+              ))}
             </div>
             {rightTab === 'mixer' && (
               <Mixer effects={sys?.effects} project={project} playhead={playhead} revision={revision} run={run} setError={setError} />
@@ -1076,8 +1099,8 @@ Its memory and reference images reach the assistant in every video`}
               <div className="hint multi">
                 {selezione.length} clips selected. The controls edit the last one, {selectedClip?.name || 'this clip'}.
                 <button onClick={() => run('paste_attributes', { source: selected, clip_ids: selezione.filter((x) => x !== selected) })
-                  .then((ids) => flash(`applied to ${quante(ids.length)}`)).catch((e) => setError(e.message))}>
-                  copy its look to the others</button>
+                  .then((ids) => flash(`Applied to ${quante(ids.length)}`)).catch((e) => setError(e.message))}>
+                  Copy its look to the others</button>
               </div>
             )}
             {rightTab === 'props' && (
@@ -1097,6 +1120,19 @@ Its memory and reference images reach the assistant in every video`}
                 pickArea={pickArea} setPickArea={scegliArea} />
           </div>
         </div>
+      </div>
+
+      <div className="stato">
+        {project ? (<>
+          <button className="ghost" title="Change the video format" onClick={() => setDialog('formato')}>
+            {project.settings.resolution.replace('x', ' × ')}{project.settings.format ? ` (${project.settings.format})` : ''}</button>
+          <span>{fps} fps</span>
+          <span>{project.settings.sample_rate / 1000} kHz</span>
+          <span>{allClips(project).length} clips on {project.tracks.length} tracks</span>
+          {(project.media || []).length > 0 && <span>{project.media.length} media</span>}
+        </>) : <span>No project open</span>}
+        <span className="spacer" />
+        <a href="https://metiu.xyz/" target="_blank" rel="noreferrer">made by metiu.xyz</a>
       </div>
 
       {dialog === 'new' && (
@@ -1153,10 +1189,10 @@ Its memory and reference images reach the assistant in every video`}
       {dialog === 'formato' && project && (
         <ProjectFormat resolution={project.settings.resolution} onClose={() => setDialog(null)}
           onApply={(args) => run('set_format', args)
-            .then((st) => flash(`format ${st.width} x ${st.height}`)).catch((e) => setError(e.message))} />
+            .then((st) => flash(`Format ${st.width} x ${st.height}`)).catch((e) => setError(e.message))} />
       )}
       {dialog === 'particelle' && (
-        <EditorParticelle titolo="Custom particles" applica="add to the timeline"
+        <EditorParticelle titolo="Custom particles" applica="Add to the timeline"
           setError={setError} onClose={() => setDialog(null)}
           onApplica={(custom) => run('add_particles', { kind: 'custom', custom, start: playhead, duration: 5 })
             .then((c) => setSelected(c.id)).catch((err) => setError(err.message))} />
@@ -1197,11 +1233,11 @@ Its memory and reference images reach the assistant in every video`}
         <Confirm {...confirm} onClose={() => setConfirm(null)} />
       )}
 
-      {dropping && <div className="dropzone">drop the files to import here</div>}
+      {dropping && <div className="dropzone">Drop the files to import them</div>}
       {!error && offline && <div className="toast" role="status">Connection lost. Reconnecting to vedit...</div>}
       {!error && !offline && (busy || proxyPending) && (
         <div className="toast ok" role="status">{busy && busy === detto
-          ? <Icon name="spunta" /> : <Icon name="attesa" className="spin" />}{busy || 'building proxies...'}</div>
+          ? <Icon name="spunta" /> : <Icon name="attesa" className="spin" />}{busy || 'Building proxies…'}</div>
       )}
       {error && (
         <div className="toast" role="alert" onMouseEnter={() => setErroreFermo(true)}
@@ -1229,36 +1265,31 @@ function Benvenuto({ recenti, onNew, onOpen, onRecent, raccolte, onRaccolta, onN
   return (
     <div className="benvenuto">
       <div className="benvenuto-box">
-        <img src="/logo.svg" alt="vedit" className="benvenuto-logo" />
-        <div className="benvenuto-titolo">Hi! Let's make a video.</div>
-        <div className="passi">
-          <div className="passo"><b>1</b><span>Create a project</span><small>or reopen one</small></div>
-          <div className="passo"><b>2</b><span>Drop your files</span><small>video, photos, music</small></div>
-          <div className="passo"><b>3</b><span>Edit and export</span><small>on your own or with the assistant</small></div>
+        <div className="benvenuto-lato">
+          <div className="benvenuto-titolo">vedit</div>
+          <button className="primary" onClick={onNew}>New project</button>
+          <button onClick={onOpen}>Open project…</button>
+          <span className="spacer" />
+          <div className="hint">Drop media files anywhere in this window to start a project with them.</div>
+          <div className="benvenuto-piede">
+            <button className="link" onClick={onCestino}>Project trash</button>
+            <a href="https://metiu.xyz/" target="_blank" rel="noreferrer">metiu.xyz</a>
+          </div>
         </div>
-        <div className="benvenuto-azioni">
-          <button className="primary" onClick={onNew}><Icon name="nuovo" />new project</button>
-          <button onClick={onOpen}><Icon name="apri" />open…</button>
-        </div>
-        {recenti?.length > 0 && (
+        <div className="benvenuto-corpo">
+          <h2>Recent projects</h2>
           <div className="benvenuto-recenti">
-            <div className="hint">recent</div>
-            {recenti.slice(0, 6).map((r) => (
+            {recenti?.length > 0 ? recenti.map((r) => (
               <div key={r.path} className="recente-riga">
                 <button className="ghost recente" title={r.path} onClick={() => onRecent(r.path)}>
-                  <Icon name="apri" size={14} />
                   <span className="nome">{r.name}</span>
                   <span className="hint">{r.path}</span>
                 </button>
                 {menu?.(r)}
               </div>
-            ))}
+            )) : <div className="hint">Projects you open will be listed here.</div>}
           </div>
-        )}
-        <RaccolteHome raccolte={raccolte} onApri={onRaccolta} onNuova={onNuovaRaccolta} />
-        <div className="hint">
-          You can also drop files here: the project is created for you.
-          {' '}<button className="link" onClick={onCestino}>trash</button>
+          <RaccolteHome raccolte={raccolte} onApri={onRaccolta} onNuova={onNuovaRaccolta} />
         </div>
       </div>
     </div>

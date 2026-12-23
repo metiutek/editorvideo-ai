@@ -43,7 +43,7 @@ export default function Pubblica({ file: fileIniziale, nome, setError, flash, on
         setClientId(''); setSegreto('')
       }
       const { url } = await api.loginYoutube()
-      flash('sign in to Google in the browser tab that just opened')
+      flash('Sign in to Google in the browser tab that just opened')
       clearInterval(attesa.current)
       let giri = 0
       attesa.current = setInterval(async () => {
@@ -73,7 +73,7 @@ export default function Pubblica({ file: fileIniziale, nome, setError, flash, on
         if (ora.state !== 'running') {
           clearInterval(attesa.current)
           if (ora.state === 'error') setError(ora.error)
-          else flash(ora.url ? `published: ${ora.url}` : ora.nota || 'sent', 8000)
+          else flash(ora.url ? `Published: ${ora.url}` : ora.nota || 'Sent', 8000)
         }
       }, 1000)
     } catch (e) { setError(e.message) }
@@ -84,15 +84,15 @@ export default function Pubblica({ file: fileIniziale, nome, setError, flash, on
   return (
     <Modal title="Publish" onClose={onClose}
       actions={<>
-        <button onClick={onClose}>{lavoro?.state === 'done' ? 'close' : 'cancel'}</button>
+        <button onClick={onClose}>{lavoro?.state === 'done' ? 'Close' : 'Cancel'}</button>
         <button className="primary" disabled={!stato || !collegato || !file.trim() || inCorso
           || lavoro?.state === 'done' || (pid === 'youtube' && !titolo.trim())} onClick={pubblica}>
           <Icon name="pubblica" />
-          {inCorso ? `uploading ${Math.round(lavoro.percent || 0)}%`
-            : pid === 'tiktok' ? 'send to TikTok' : `publish (${privacy})`}
+          {inCorso ? `Uploading ${Math.round(lavoro.percent || 0)}%`
+            : pid === 'tiktok' ? 'Send to TikTok' : `Publish (${privacy})`}
         </button>
       </>}>
-      {!stato ? <div className="hint">loading…</div> : (<>
+      {!stato ? <div className="hint">Loading…</div> : (<>
         <div className="provgrid">
           {PIATTAFORME.map((x) => (
             <button key={x.id} className={`prov ${x.id === pid ? 'on' : ''}`} onClick={() => setPid(x.id)}>
@@ -105,50 +105,50 @@ export default function Pubblica({ file: fileIniziale, nome, setError, flash, on
         <div className="provform" style={{ marginTop: 10 }}>
           {pid === 'youtube' && (yt.collegato ? (
             <div className="hint">Connected{yt.canale ? <> to <b>{yt.canale}</b></> : ''}.{' '}
-              <button className="ghost" onClick={() => api.scollegaSocial('youtube').then(setStato)}>sign out</button>
+              <button className="ghost" onClick={() => api.scollegaSocial('youtube').then(setStato)}>Sign out</button>
             </div>
           ) : (<>
             <div className="hint">{yt.nota}</div>
             <label className="campo"><span>OAuth client id</span>
-              <input value={clientId} placeholder={yt.client ? 'saved' : '…apps.googleusercontent.com'}
+              <input value={clientId} placeholder={yt.client ? 'Saved' : '…apps.googleusercontent.com'}
                 onChange={(e) => setClientId(e.target.value)} /></label>
-            <label className="campo"><span>client secret</span>
-              <input type="password" autoComplete="off" value={segreto} placeholder={yt.client ? 'saved' : ''}
+            <label className="campo"><span>Client secret</span>
+              <input type="password" autoComplete="off" value={segreto} placeholder={yt.client ? 'Saved' : ''}
                 onChange={(e) => setSegreto(e.target.value)} /></label>
             <div className="azioni">
-              <button disabled={!yt.client && !(clientId && segreto)} onClick={accedi}>sign in with Google</button>
+              <button disabled={!yt.client && !(clientId && segreto)} onClick={accedi}>Sign in with Google</button>
             </div>
           </>))}
 
           {pid === 'tiktok' && (<>
             <div className="hint">{tt.nota}</div>
             {tt.scaduto && <div className="hint warn">The saved token is older than 24 hours: it has probably expired.</div>}
-            <label className="campo"><span>access token</span>
+            <label className="campo"><span>Access token</span>
               <input type="password" autoComplete="off" value={token}
-                placeholder={tt.collegato ? 'saved' : 'act.…'} onChange={(e) => setToken(e.target.value)} /></label>
+                placeholder={tt.collegato ? 'Saved' : 'Act.…'} onChange={(e) => setToken(e.target.value)} /></label>
             <div className="azioni">
-              <button disabled={!token.trim()} onClick={salvaToken}>save token</button>
-              {tt.collegato && <button className="ghost" onClick={() => api.scollegaSocial('tiktok').then(setStato)}>forget</button>}
+              <button disabled={!token.trim()} onClick={salvaToken}>Save token</button>
+              {tt.collegato && <button className="ghost" onClick={() => api.scollegaSocial('tiktok').then(setStato)}>Forget</button>}
             </div>
           </>)}
 
-          <div className="row"><label>video</label>
-            <input value={file} placeholder="export the video first" onChange={(e) => setFile(e.target.value)} />
+          <div className="row"><label>Video</label>
+            <input value={file} placeholder="Export the video first" onChange={(e) => setFile(e.target.value)} />
             <button className="ghost" onClick={() => setSfoglia(true)}>…</button></div>
 
           {pid === 'youtube' && (<>
-            <div className="row"><label>title</label>
+            <div className="row"><label>Title</label>
               <input value={titolo} maxLength={100} onChange={(e) => setTitolo(e.target.value)} /><span /></div>
-            <label className="campo"><span>description</span>
+            <label className="campo"><span>Description</span>
               <textarea rows={4} value={descrizione} maxLength={5000}
                 onChange={(e) => setDescrizione(e.target.value)} /></label>
-            <div className="row"><label>tags</label>
-              <input value={tag} placeholder="travel, mountains, shorts" onChange={(e) => setTag(e.target.value)} /><span /></div>
-            <div className="row"><label>visibility</label>
+            <div className="row"><label>Tags</label>
+              <input value={tag} placeholder="Travel, mountains, shorts" onChange={(e) => setTag(e.target.value)} /><span /></div>
+            <div className="row"><label>Visibility</label>
               <select value={privacy} onChange={(e) => setPrivacy(e.target.value)}>
-                <option value="private">private — only you</option>
-                <option value="unlisted">unlisted — anyone with the link</option>
-                <option value="public">public</option>
+                <option value="private">Private — only you</option>
+                <option value="unlisted">Unlisted — anyone with the link</option>
+                <option value="public">Public</option>
               </select><span /></div>
           </>)}
 

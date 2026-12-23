@@ -53,6 +53,11 @@ const paths = {
   pausa: <><rect x="6.5" y="4.5" width="4" height="15" rx="1" fill="currentColor" stroke="none" /><rect x="13.5" y="4.5" width="4" height="15" rx="1" fill="currentColor" stroke="none" /></>,
   inizio: <><path d="M6 5v14" /><path d="M20 5 9 12l11 7z" fill="currentColor" stroke="none" /></>,
 
+  fine: <><path d="M18 5v14" /><path d="M4 5l11 7-11 7z" fill="currentColor" stroke="none" /></>,
+  adatta: <><path d="M4 5v14M20 5v14" /><path d="M7.5 12h9" /><path d="m10 9.5-2.5 2.5 2.5 2.5M14 9.5l2.5 2.5-2.5 2.5" /></>,
+  passoIndietro: <><path d="M17 6v12" opacity=".6" /><path d="m13 6-7 6 7 6" /></>,
+  passoAvanti: <><path d="M7 6v12" opacity=".6" /><path d="m11 6 7 6-7 6" /></>,
+
   // --- media
   video: <><rect x="2.5" y="6" width="14" height="12" rx="1.5" /><path d="m16.5 13 5 3V8l-5 3z" /></>,
   audio: <><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></>,
@@ -82,7 +87,8 @@ const paths = {
   cerca: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 4.5 4.5" /></>,
   keyframe: <path d="M12 4.5 19.5 12 12 19.5 4.5 12z" />,
   invia: <path d="M4 12 20.5 4.5 16 20.5l-4-6.5z" />,
-  assistente: <><path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5 10.1 12.8 4.5 10.9 10.1 9z" /><path d="M18.5 15.5 19.2 18l2.3.8-2.3.8-.7 2.4-.7-2.4-2.3-.8 2.3-.8z" /></>,
+  // un fumetto: l'assistente e' una conversazione, non una magia
+  assistente: <><path d="M4 5h16v11H11l-4 4v-4H4z" /><path d="M8 9h8M8 12h5" /></>,
   proprieta: <><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h10M18 17h2" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="16" cy="17" r="2" /></>,
   libreria: <><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 13 9 5 9-5" /><path d="m3 17 9 4 9-4" /></>,
   proxy: <><rect x="3" y="5" width="18" height="14" rx="1.5" /><path d="M8 9.5h8M8 12.5h8M8 15.5h4" /></>,
@@ -156,7 +162,7 @@ const paths = {
   sbiadito_pellicola: <><rect x="3" y="6" width="18" height="12" rx="1.5" /><path d="M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3" opacity=".6" /></>,
   vhs: <><rect x="2.5" y="7" width="19" height="10" rx="1.5" /><circle cx="9" cy="12" r="2" /><circle cx="15" cy="12" r="2" /><path d="M6 15.5h12" opacity=".5" /></>,
   sogno: <><circle cx="12" cy="12" r="4" opacity=".55" /><circle cx="12" cy="12" r="7.5" opacity=".3" /><path d="M18 4.5 18.7 6.5 20.7 7.2 18.7 7.9 18 9.9 17.3 7.9 15.3 7.2 17.3 6.5z" /></>,
-  pulisci_ripresa: <><path d="M4 20 14 10" /><path d="m12 4 1.2 3.3L16.5 8.5 13.2 9.7 12 13l-1.2-3.3L7.5 8.5l3.3-1.2z" /><path d="m17 14 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" opacity=".6" /></>,
+  pulisci_ripresa: <><path d="m14 10 6-6" /><path d="M12 8l4 4-6 8-6-6z" /><path d="m8 12 4 4" /></>,
   voce_pulita: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0" /><path d="M12 18v3" /></>,
   voce_radio: <><rect x="10" y="3" width="4" height="9" rx="2" /><path d="M7 10.5a5 5 0 0 0 10 0" /><path d="M12 15.5v2.5" /><path d="M4.5 5.5a9 9 0 0 0 0 9M19.5 5.5a9 9 0 0 1 0 9" opacity=".5" /></>,
   telefono: <><path d="M7 3.5 9.5 8 7.5 10a11 11 0 0 0 6 6l2-2 4.5 2.5v3a1.5 1.5 0 0 1-1.6 1.5C9.6 20.4 3.6 14.4 3 5.1A1.5 1.5 0 0 1 4.5 3.5z" /></>,
