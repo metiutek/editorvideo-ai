@@ -4,6 +4,14 @@ Le voci più recenti stanno in cima.
 
 ## Non rilasciato
 
+### Avvio piu' veloce
+
+- **Il browser si apre quando l'editor risponde**, non dopo un secondo fisso: su un computer lento
+  mostrava "connessione rifiutata" finche' non si ricaricava la pagina. E se il server non c'e' ancora,
+  la pagina riprova da sola.
+- **Meno attesa prima della prima schermata**: la libreria di Claude non si carica piu' solo per
+  sapere se c'e', numpy arriva al primo conto e il server MCP parte dopo (o alla prima richiesta).
+
 ### Interfaccia rifatta
 
 - **Barra dei menu** (File, Edit, Clip, Insert, View, Help) con le scorciatoie accanto, al posto della

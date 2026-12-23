@@ -20,7 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import numpy as np
+from .pigro import np
 
 # --------------------------------------------------------------------------
 # log delle camere: dal codice (0..1 su 1023) alla luce lineare, 0.18 = grigio medio

@@ -211,6 +211,7 @@ def cmd_doctor(a) -> int:
 
 
 def cmd_ui(a) -> int:
+    print("avvio di vedit...", flush=True)   # a freddo gli import durano: si deve vedere che va
     from .api import serve
 
     serve(host=a.host, port=a.port, project=a.project, open_browser=not a.no_browser)

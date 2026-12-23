@@ -157,6 +157,10 @@ Conseguenze pratiche quando modifichi qualcosa:
   server continua a servire il `dist` vecchio;
 - **effetto nuovo nella UI** → una categoria in `frontend/src/effetti.js` (`CATEGORIE`), o finisce in
   "Other"; `test-util.mjs` lo pretende. Il nome inglese dei parametri dei blocchi sta in `PARAMETRI`;
+- **import nel backend** → niente librerie pesanti (numpy, mcp, anthropic, torch) in testa ai moduli che
+  `api.py` o `cli.py` caricano: ogni file letto allunga l'avvio, e su un disco occupato sono secondi.
+  numpy si prende da `pigro.py`, le altre dentro la funzione; per sapere se un pacchetto c'e'
+  `find_spec`, non `import`. `tests/test_avvio.py` lo pretende;
 - **aspetto della UI** → le regole stanno in testa a `styles.css`: grigi neutri, un accento solo,
   angoli da 3px, niente ombre fuori da menu e finestre, etichette con l'iniziale maiuscola. Ogni
   comando ha un posto nella barra dei menu (`BarraMenu.jsx`, voci in `App.jsx`), i pulsanti solo cio'

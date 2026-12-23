@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import hashlib
+import importlib.util
 import json
 import mimetypes
 import os
@@ -216,8 +217,13 @@ class _PonteMcp:
 
     def __init__(self) -> None:
         self.app = None
+        self.serve: asyncio.Event | None = None    # qualcuno lo vuole adesso
+        self.pronto: asyncio.Event | None = None   # caricato, o non caricabile
 
     async def __call__(self, scope, receive, send):
+        if self.app is None and self.pronto is not None:
+            self.serve.set()
+            await self.pronto.wait()
         if self.app is None:
             res = JSONResponse({"detail": "server MCP non attivo"}, status_code=503)
             await res(scope, receive, send)
@@ -242,33 +248,67 @@ def _zitto_su_reset(loop: asyncio.AbstractEventLoop, ctx: dict) -> None:
     loop.default_exception_handler(ctx)
 
 
+# il server MCP si carica dopo la prima schermata: sono secondi di import che chi
+# apre l'editor aspettava senza usarli. La prima richiesta a /mcp non attende questo.
+ATTESA_MCP = 4.0
+
+
+def _app_mcp():
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    from . import mcp_server
+
+    # i controlli su host e origine li fa gia' il middleware qui sotto
+    return mcp_server.mcp.streamable_http_app(
+        streamable_http_path="/", stateless_http=True,
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+
+
+async def _vita_mcp(fine: asyncio.Event) -> None:
+    """Carica il server MCP e lo tiene acceso fino a ``fine``.
+
+    Tutto in un compito solo: il gestore di sessioni va chiuso da chi l'ha aperto.
+    """
+    global MCP_ATTIVO
+    try:
+        try:
+            await asyncio.wait_for(_mcp.serve.wait(), ATTESA_MCP)
+        except asyncio.TimeoutError:
+            pass
+        if fine.is_set():
+            return
+        try:
+            sub = await asyncio.to_thread(_app_mcp)
+        except Exception:  # noqa: BLE001 - senza MCP l'interfaccia funziona lo stesso
+            MCP_ATTIVO = False
+            return
+        async with sub.router.lifespan_context(sub):
+            _mcp.app = sub
+            _mcp.pronto.set()
+            await fine.wait()
+    finally:
+        _mcp.app = None
+        _mcp.pronto.set()
+
+
 @asynccontextmanager
 async def _vita(_app):
     """Avvia e ferma il server MCP insieme all'interfaccia."""
     global MCP_ATTIVO
     asyncio.get_running_loop().set_exception_handler(_zitto_su_reset)
+    fine = asyncio.Event()
+    _mcp.serve, _mcp.pronto = asyncio.Event(), asyncio.Event()
+    # attivo da subito: chi si collega mentre si carica aspetta, non riceve un errore
+    MCP_ATTIVO = importlib.util.find_spec("mcp") is not None
+    compito = asyncio.create_task(_vita_mcp(fine))
     try:
-        from mcp.server.transport_security import TransportSecuritySettings
-
-        from . import mcp_server
-
-        # i controlli su host e origine li fa gia' il middleware qui sotto
-        sub = mcp_server.mcp.streamable_http_app(
-            streamable_http_path="/", stateless_http=True,
-            transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
-    except Exception:  # noqa: BLE001 - senza MCP l'interfaccia funziona lo stesso
-        sub = None
-    if sub is None:
         yield
-        return
-    async with sub.router.lifespan_context(sub):
-        _mcp.app = sub
-        MCP_ATTIVO = True
-        try:
-            yield
-        finally:
-            MCP_ATTIVO = False
-            _mcp.app = None
+    finally:
+        MCP_ATTIVO = False
+        fine.set()
+        _mcp.serve.set()
+        await compito
+        _mcp.serve = _mcp.pronto = None
 
 
 app = FastAPI(title="vedit", lifespan=_vita)
@@ -2897,6 +2937,20 @@ def mount_frontend() -> None:
                     "come": "cd frontend && npm install && npm run build"}
 
 
+def _apri_quando_risponde(server, url: str, limite: float = 180.0) -> None:
+    """Apre il browser quando il server e' in ascolto, non dopo un tempo a occhio.
+
+    Con un secondo fisso, su un computer lento il browser arrivava prima del server
+    e mostrava "connessione rifiutata" finche' non si ricaricava la pagina a mano.
+    """
+    scadenza = time.time() + limite
+    while time.time() < scadenza and not server.should_exit:
+        if server.started:
+            figli.apri_nel_browser(url)
+            return
+        time.sleep(0.05)
+
+
 def serve(host: str = "127.0.0.1", port: int = 8760, project: str | None = None,
           open_browser: bool = True) -> None:
     import uvicorn
@@ -2910,13 +2964,22 @@ def serve(host: str = "127.0.0.1", port: int = 8760, project: str | None = None,
 
     S.porta = port
     url = url_con_token(f"http://{host}:{port}")
+    # ffmpeg -version parte mentre il server si alza: la prima schermata lo trova pronto
+    threading.Thread(target=ffmpeg.version, daemon=True, name="ffmpeg-version").start()
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
     if open_browser:
-        threading.Timer(1.0, lambda: figli.apri_nel_browser(url)).start()
+        threading.Thread(target=_apri_quando_risponde, args=(server, url), daemon=True,
+                         name="browser").start()
     print(f"vedit su {url}")
     if _token:
         print("in ascolto sulla rete: apri l'indirizzo qui sopra, token compreso; "
               "chi non ce l'ha viene rifiutato")
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:      # porta occupata: lo stesso codice che dava uvicorn.run
+        raise SystemExit(3)
 
 
 # --------------------------------------------------------------------------

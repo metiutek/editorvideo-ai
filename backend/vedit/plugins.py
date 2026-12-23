@@ -22,7 +22,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-import numpy as np
+from .pigro import np
 
 from . import ffmpeg
 

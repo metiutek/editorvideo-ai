@@ -19,11 +19,13 @@ file di progetto: un progetto si passa a qualcuno, una chiave no.
 from __future__ import annotations
 
 import base64
+import importlib.util
 import json
 import mimetypes
 import os
 import shutil
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -225,9 +227,8 @@ def _pronto(p: dict, cfg: dict) -> str | None:
             "Claude Code is not installed on this computer: "
             "npm install -g @anthropic-ai/claude-code, then run `claude` once to sign in")
     if p["tipo"] == "anthropic":
-        try:
-            import anthropic  # noqa: F401
-        except ImportError:
+        # solo se c'e': importarlo sono mille file, secondi di attesa alla prima schermata
+        if sys.modules.get("anthropic") is None and importlib.util.find_spec("anthropic") is None:
             return "the anthropic package is missing: pip install anthropic"
         if not _chiave(p, cfg) and not os.environ.get("ANTHROPIC_AUTH_TOKEN"):
             return "paste the Anthropic API key"

@@ -168,7 +168,13 @@ export default function App() {
 
   // ---- stato iniziale ed eventi dal server --------------------------------
   useEffect(() => {
-    api.state().then((s) => { setSys(s); applyState(s) }).catch((e) => setError(e.message))
+    // server non ancora su (o appena riavviato): si riprova, senza far ricaricare la pagina
+    let riprova
+    const carica = () => api.state().then((s) => { setSys(s); applyState(s) }).catch((e) => {
+      if (e.status) setError(e.message)
+      else riprova = setTimeout(carica, 1000)
+    })
+    carica()
     api.llm().then(setLlmSt).catch(() => {})
     api.domanda().then((r) => { if (r.domanda) { setDomanda(r.domanda); setRightTab('chat') } })
       .catch(() => {})
@@ -196,7 +202,7 @@ export default function App() {
       } while (daRipetere)
       inCorso = false
     }
-    return connectEvents((ev) => {
+    const stacca = connectEvents((ev) => {
       if (ev.type === 'disconnected') {
         setOffline(true)
         setPlaying(false)
@@ -237,6 +243,7 @@ export default function App() {
       // si chiede lo stato. Le proprie operazioni arrivano gia' con la risposta.
       if (ev.type === 'project' && ev.seq > seqRef.current) aggiorna()
     })
+    return () => { clearTimeout(riprova); stacca() }
   }, [applyState])
 
   useEffect(() => {
