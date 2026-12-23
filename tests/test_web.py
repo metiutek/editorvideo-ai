@@ -68,6 +68,55 @@ def test_brave_con_chiave(monkeypatch):
         web.imposta("duckduckgo")
 
 
+def test_keenable_con_chiave(monkeypatch):
+    viste = []
+
+    def js(url, dati=None, headers=None):
+        viste.append((url, json.loads(dati), headers))
+        return {"results": [{"title": "Tre <b>Cime</b>", "url": "https://it.wikipedia.org/wiki/Tre_Cime",
+                             "snippet": "Tre vette\ndelle   Dolomiti"}, None]}
+
+    monkeypatch.setattr(web, "_json", js)
+    web.imposta("keenable", chiave="KEENABLE-KEY")
+    try:
+        r = web.cerca("cime", "web", n=5)
+        assert r["motore"] == "keenable"
+        assert r["risultati"] == [{"title": "Tre Cime", "url": "https://it.wikipedia.org/wiki/Tre_Cime",
+                                   "snippet": "Tre vette delle Dolomiti"}]
+        url, corpo, headers = viste[0]
+        assert url == "https://api.keenable.ai/v1/search"
+        assert headers["X-API-Key"] == "KEENABLE-KEY"
+        assert corpo == {"query": "cime", "max_results": 5, "snippet_max_length": 400}
+        assert "KEENABLE-KEY" not in json.dumps(web.stato())
+        assert "with or without a key" in next(m["nota"] for m in web.stato()["motori"] if m["id"] == "keenable")
+    finally:
+        web.imposta("duckduckgo", chiave="")
+        web.imposta("keenable", chiave="")
+        web.imposta("duckduckgo")
+
+
+def test_keenable_solo_web_e_solo_con_chiave(monkeypatch):
+    monkeypatch.delenv("KEENABLE_API_KEY", raising=False)
+    monkeypatch.setattr(web, "_json", lambda *a, **k: pytest.fail("nessuna richiesta senza chiave"))
+    with pytest.raises(web.WebError, match="needs an API key"):
+        web.cerca("cime", "web", motore="keenable")
+    monkeypatch.setenv("KEENABLE_API_KEY", "K")
+    for tipo in ("images", "videos", "news"):
+        with pytest.raises(web.WebError, match="web pages only"):
+            web.cerca("cime", tipo, motore="keenable")
+
+
+def test_keenable_non_e_mai_il_default(monkeypatch):
+    for var in ("BRAVE_API_KEY", "TAVILY_API_KEY", "KEENABLE_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    assert web.motore_attivo({"motore": "", "chiavi": {}, "indirizzi": {}}) == "duckduckgo"
+    # Con la sola chiave si sceglie da solo, ma dopo Brave e Tavily.
+    cfg = {"motore": "", "chiavi": {"keenable": "K"}, "indirizzi": {}}
+    assert web.motore_attivo(cfg) == "keenable"
+    assert web.motore_attivo({**cfg, "chiavi": {"keenable": "K", "tavily": "T"}}) == "tavily"
+    assert web.motore_attivo({**cfg, "chiavi": {"keenable": "K", "brave": "B"}}) == "brave"
+
+
 def test_rete_locale_chiusa(monkeypatch):
     monkeypatch.delenv("VEDIT_WEB_LOCALE", raising=False)
     for u in ("http://127.0.0.1:8760/api/state", "http://localhost/", "http://10.0.0.1/",
