@@ -6,7 +6,7 @@ Le voci più recenti stanno in cima.
 
 ### Aggiornare
 
-- **`vedit update`**: con l'installazione dalla repo scarica le novita' e ricompila l'interfaccia
+- **`vedit update`** (o `vedit upgrade`): con l'installazione dalla repo scarica le novita' e ricompila l'interfaccia
   solo se serve. Con quella da PyPI dice il comando da lanciare.
 
 ### Colore e audio professionali

@@ -441,7 +441,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--address", help="indirizzo del servizio (es. un server locale compatibile)")
     g.set_defaults(func=cmd_gen_setup)
 
-    up = sub.add_parser("update", help="aggiorna vedit all'ultima versione (copia dalla repo)")
+    up = sub.add_parser("update", aliases=["upgrade"], help="aggiorna vedit all'ultima versione (copia dalla repo)")
     up.set_defaults(func=cmd_update)
 
     m = sub.add_parser("mcp", help="avvia il server MCP su stdio")
