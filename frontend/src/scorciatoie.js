@@ -37,6 +37,7 @@ export const COMANDI = [
 
   { id: 'dividi', gruppo: 'Editing', tasti: ['S', 'Ctrl+K', 'Ctrl+B'], cosa: 'split at the playhead' },
   { id: 'dividi-tutte', gruppo: 'Editing', tasti: ['Shift+S', 'Ctrl+Shift+K'], cosa: 'split every track at the playhead' },
+  { id: 'fermo-immagine', gruppo: 'Editing', tasti: ['Shift+F'], cosa: 'freeze the frame at the playhead for one second' },
   { id: 'elimina', gruppo: 'Editing', tasti: ['Delete', 'Backspace'], cosa: 'delete the selection, or empty the in/out range' },
   { id: 'elimina-ripple', gruppo: 'Editing', tasti: ['Shift+Delete', 'Shift+Backspace'], cosa: 'delete and close the gap' },
   { id: 'ripple-testa', gruppo: 'Editing', tasti: ['Q'], cosa: 'trim the start up to the playhead (ripple)' },

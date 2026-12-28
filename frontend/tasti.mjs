@@ -269,6 +269,10 @@ await prova('le zone di stacco si attivano solo trascinando una transizione', as
   manda('dragend', []); await pausa()
   return !prima && !media && trans && !accesa()
 })
+await prova('Shift+F ferma il fotogramma sotto la testina', async () => {
+  await tocca('c1'); await premi('F', { shift: true })
+  return ultima('freeze_frame', (a) => a.clip_id === 'c1' && a.duration === 1)
+})
 await prova('Ctrl+Z annulla, Ctrl+Shift+Z ripete', async () => {
   await premi('z', { ctrl: true }); await premi('Z', { ctrl: true, shift: true })
   return ops.map((o) => o[0]).join() === 'undo,redo'

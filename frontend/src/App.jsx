@@ -614,6 +614,11 @@ export default function App() {
         else flash(selezione.length ? 'The playhead is outside the selected clip' : 'No clip under the playhead')
       },
       'dividi-tutte': () => dividi(null),
+      'fermo-immagine': () => {
+        const id = daDividere(project, selezione, t)[0] || (selezione.length === 1 && selezione[0])
+        if (id) run('freeze_frame', { clip_id: id, at: t, duration: 1 }).catch(fallito)
+        else flash('No clip under the playhead')
+      },
       elimina: () => elimina(false), 'elimina-ripple': () => elimina(true),
       'ripple-testa': () => sel && run('ripple_trim', { clip_id: sel.id, edge: 'start', delta: round3(t - sel.start) })
         .then(() => seek(sel.start)).catch(fallito),
@@ -748,6 +753,7 @@ export default function App() {
       v('incolla-attributi', 'Paste attributes', 'color', { spento: !appunti }), v('duplica', 'Duplicate', 'copia'),
       null,
       v('dividi', 'Split at the playhead', 'taglia', { spento: !daDividere(project, selezione, playheadRef.current).length }),
+      ...(c.type === 'media' && project.media.find((m) => m.id === c.media)?.kind === 'video' ? [v('fermo-immagine', 'Freeze frame at the playhead', 'pausa')] : []),
       v('collega', c.link ? 'Unlink picture and sound' : 'Link picture and sound', 'link', { spento: !c.link && selezione.length < 2 }),
       v('accendi', c.enabled === false ? 'Turn on' : 'Turn off', c.enabled === false ? 'occhio' : 'occhioNo'),
       { testo: 'Properties', icona: 'proprieta', fn: () => setRightTab('props') },
@@ -902,7 +908,7 @@ export default function App() {
         c('tutto', 'Select all'), c('niente', 'Deselect', conClip),
       ]],
       ['Clip', [
-        c('dividi', 'Split at playhead'), c('dividi-tutte', 'Split all tracks at playhead'), null,
+        c('dividi', 'Split at playhead'), c('dividi-tutte', 'Split all tracks at playhead'), c('fermo-immagine', 'Freeze frame at playhead'), null,
         c('ripple-testa', 'Trim start to playhead', conClip), c('ripple-coda', 'Trim end to playhead', conClip), null,
         c('collega', selectedClip?.link ? 'Unlink picture and sound' : 'Link picture and sound', conClip),
         c('accendi', selectedClip?.enabled === false ? 'Enable' : 'Disable', conClip),

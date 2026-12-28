@@ -27,9 +27,11 @@ Everything else is taste: invent freely (split screen, L-cuts and J-cuts, speed 
 ## Workflow
 
 ```
-inventory -> propose plan -> ask_user -> tighten_speech -> pick takes -> graphics -> captions -> check_cuts -> render only if asked
+inventory -> propose plan -> ask_user -> pick takes -> tighten_speech -> graphics -> captions -> check_cuts -> render only if asked
 ```
 
+- **Two recorders**: camera plus external microphone: put both on the timeline, then `sync_audio(reference=camera, clips=[mic], mute="reference")` before any cut.
+- **Repeated takes**: `remove_retakes(clip)` lists sentences said twice; read them, then `apply=True`. Do it before removing the pauses.
 - **Dead air and fillers**: `tighten_speech(clip, min_silence=0.5, pad=0.12, fillers=True)`; lower `min_silence` for a faster pace.
 - **Retakes**: keep the last complete take unless the earlier one is better; say which you chose.
 - **Overlays**: `add_block` `lower_third` for who is speaking, `kinetic_words` or `caption_pill` for a key line, `highlight_box` to point at something on screen.

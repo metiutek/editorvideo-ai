@@ -41,6 +41,8 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
+from . import rete
+
 TIPI = ("image", "video")
 
 MOTORI: list[dict] = [
@@ -242,7 +244,7 @@ def _richiesta(url: str, chiave: str, corpo: dict | None = None, metodo: str | N
         headers["Authorization"] = f"{schema} {chiave}"
     req = urllib.request.Request(url, data=data, headers=headers, method=metodo)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as res:
+        with rete.apri(req, timeout=timeout) as res:
             return json.loads(res.read().decode("utf-8", "replace") or "{}")
     except urllib.error.HTTPError as exc:
         raise GenError(_errore_http(exc)) from exc
@@ -271,7 +273,7 @@ def _scarica(url: str, dest_senza_estensione: Path, timeout: float = 300.0) -> P
     if urllib.parse.urlparse(url).scheme not in ("http", "https"):
         raise GenError(f"the service returned an unusable address: {url[:80]}")
     try:
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=timeout) as res:
+        with rete.apri(urllib.request.Request(url), timeout=timeout) as res:
             tipo = (res.headers.get_content_type() or "").lower()
             dati = res.read()
     except (urllib.error.URLError, OSError) as exc:

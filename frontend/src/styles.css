@@ -640,6 +640,12 @@ button.ghost.tratto-info { color: var(--accent); }
 .chatbar button { flex: none; }
 .chatbar button.icon { width: 30px; height: 30px; }
 .chatbar button.ferma, .chatbar button.ferma:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); color: #200; }
+.chatbar button.mic.on { color: var(--danger); border-color: var(--danger); }
+/* si sta parlando: il punto cresce con la voce, cosi' si vede che il microfono sente */
+.ascolto { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 2px 4px; font-size: 11px; color: var(--dim); }
+.ascolto b { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; }
+.ascolto .spacer { flex: 1; min-width: 0; }
+.ascoltopunto { flex: none; width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; background: var(--danger); transform: scale(calc(.8 + var(--livello, 0) * 1)); }
 .chat.sopra { outline: 1px dashed var(--accent); outline-offset: -4px; }
 .chatdrop { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: rgba(20,20,20,.85); font-weight: 600; pointer-events: none; }
 
@@ -1165,6 +1171,8 @@ button.copertina-grande { display: block; width: 100%; padding: 0; border: 0; cu
 .sp-nuova-skill { display: flex; flex-direction: column; gap: 6px; }
 .sp-nuova-skill textarea { min-height: 110px; }
 .memoria-tabs { margin: -4px 0 10px; }
+.stilemisurato { min-height: 320px; font-size: 12px; line-height: 1.6; }
+.stilemisurato ul { margin: 4px 0 14px; padding-left: 18px; }
 .modelset > *, .stilimenu > * { flex-shrink: 0; }
 .provform { scroll-margin-block: 12px; }
 .provform select, .provform input { min-width: 0; width: 100%; }

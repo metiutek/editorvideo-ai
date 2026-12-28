@@ -16,10 +16,10 @@ venire il mal di mare.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
-import urllib.request
 
-from . import ffmpeg, probe, proxy
+from . import ffmpeg, probe, proxy, rete
 
 MODEL_URL = "https://github.com/ultralytics/assets/releases/download/v8.3.0/"
 DEFAULT_MODEL = "yolo11n.pt"
@@ -39,7 +39,8 @@ def model_path(name: str = DEFAULT_MODEL) -> str:
         return str(dst)
     tmp = dst.with_name("~" + name)
     try:
-        urllib.request.urlretrieve(MODEL_URL + name, tmp)
+        with rete.apri(MODEL_URL + name, timeout=60) as r, tmp.open("wb") as f:
+            shutil.copyfileobj(r, f)
         tmp.replace(dst)
     except OSError as e:
         tmp.unlink(missing_ok=True)

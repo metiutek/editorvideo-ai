@@ -163,7 +163,7 @@ def test_ogni_progetto_ha_la_sua_chat(tmp_path, monkeypatch, senza_modello):
     visti = []
 
     def finto_run(store, stato, domanda, run_op, refs=None, mcp_url=None, fermo=None,
-                  stile=None, precedente=""):
+                  stile=None, precedente="", **k):
         visti.append(precedente)
         stato.setdefault("messaggi", []).append({"role": "user", "content": domanda})
         stato["sessione"] = "sess-1"
@@ -211,7 +211,7 @@ def test_progetto_aperto_a_meta_turno_non_svuota_la_chat(tmp_path, monkeypatch, 
     b = str(tmp_path / "b.json")
 
     def finto_run(store, stato, domanda, run_op, refs=None, mcp_url=None, fermo=None,
-                  stile=None, precedente=""):
+                  stile=None, precedente="", **k):
         stato["sessione"] = "sess-1"
         yield {"type": "text", "text": "Creo il progetto. "}
         api_mod.attach(Store.create(name="b", preset="720p", path=b))   # come project_create via MCP

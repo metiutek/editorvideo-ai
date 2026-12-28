@@ -19,7 +19,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import allinea, domande, estensioni, generativo, guida, llm, memoria, presets, raccolte, stili, tts, web
+from . import (allinea, domande, estensioni, generativo, guida, gusto, lezioni, llm, memoria, presets, raccolte,
+               stili, tts, web)
 
 SYSTEM = """Sei l'assistente di montaggio dentro vedit, un editor video non lineare.
 
@@ -82,6 +83,13 @@ Memoria del progetto: questo video ha il suo quaderno, remember con scope
 "project". Annotaci, breve e senza chiedere, cio' che serve a chi riprende il
 lavoro: cosa ha chiesto l'utente, scelte fatte e perche', cosa resta da fare,
 dove sta il materiale. Ti arriva come "Memoria di questo progetto".
+
+Correzioni: quando l'utente ti corregge ("no", "troppo grande", "te l'avevo detto") o ha
+sistemato a mano cio' che avevi messo tu, prima rimedia, poi salva la regola con
+learn_correction: cosa fare da ora in poi, concreta e valida anche in altri video.
+Senza chiedere e senza annunciarlo. Le regole salvate ti arrivano come "Errori gia'
+fatti": rileggile prima di montare. "Stile di chi monta" e' misurato sui video che ha
+esportato e sui suoi ritocchi: parti da quei numeri, non dai tuoi.
 
 Web: web_search cerca in tutto il web (pagine, immagini, video, notizie),
 web_read legge una pagina, web_download scarica immagini e video da qualunque
@@ -266,6 +274,18 @@ def build_tools() -> list[dict]:
         _tool("set_speed",
               "Cambia la velocita' di una clip. 2 = doppia, 0.5 = slow motion.",
               {"clip_id": _STR, "speed": _NUM}, ["clip_id", "speed"]),
+        _tool("freeze_frame",
+              "Ferma l'immagine di una clip video al tempo di timeline at per duration secondi: "
+              "il seguito della traccia si sposta. Per un'enfasi, un titolo sul fermo, un finale.",
+              {"clip_id": _STR, "at": _NUM, "duration": _NUM}, ["clip_id", "at"]),
+        _tool("speed_ramp",
+              "Velocita' che cambia dentro la clip. preset: speed_up, slow_down, hero (rallenta "
+              "sul momento chiave), burst; oppure points=[{t: secondi dall'inizio della clip, "
+              "speed}]. La clip diventa piu' tratti e il suo audio si spegne.",
+              {"clip_id": _STR, "preset": {"type": "string", "enum": ["speed_up", "slow_down", "hero", "burst"]},
+               "points": {"type": "array", "items": {"type": "object", "properties": {
+                   "t": _NUM, "speed": _NUM}, "required": ["t", "speed"]}},
+               "keep_audio": {"type": "boolean"}}, ["clip_id"]),
         _tool("set_fades",
               "Dissolvenza in entrata e/o in uscita, in secondi.",
               {"clip_id": _STR, "fade_in": _NUM, "fade_out": _NUM}, ["clip_id"]),
@@ -442,8 +462,18 @@ def build_tools() -> list[dict]:
               {"note": _STR, "section": _STR,
                "scope": {"type": "string", "enum": ["all", "collection", "project"]}},
               ["note"]),
-        _tool("forget", "Toglie dalla memoria (scope 'all', 'collection' o 'project') le voci che contengono match.",
-              {"match": _STR, "scope": {"type": "string", "enum": ["all", "collection", "project"]}},
+        _tool("learn_correction",
+              "L'utente ti ha corretto (a parole o rifacendo a mano una cosa tua): salva la "
+              "regola, cosi' l'errore non si ripete in nessun video. rule = cosa fare da ora in "
+              "poi, concreta, coi numeri; mistake = cosa avevi sbagliato; area = titles, music, "
+              "cuts, color, graphics, pacing...; replaces = parole di una regola vecchia che "
+              "questa smentisce. Se la regola c'e' gia' conta una volta in piu'. Cio' che vale solo "
+              "per questo video o questa raccolta va in remember.",
+              {"rule": _STR, "mistake": _STR, "area": _STR, "replaces": _STR}, ["rule"]),
+        _tool("forget", "Toglie dalla memoria (scope 'all', 'collection' o 'project') o dalle regole "
+              "delle correzioni (scope 'corrections') le voci che contengono match.",
+              {"match": _STR, "scope": {"type": "string",
+                                        "enum": ["all", "collection", "project", "corrections"]}},
               ["match"]),
         _tool("collection_file",
               "Legge un file di informazioni della raccolta di questo video (brief, copione, "
@@ -480,7 +510,7 @@ def build_tools() -> list[dict]:
 # strumenti che non sono metodi di Store
 _SPECIAL = {"speech_times", "project_info", "apply_preset", "apply_style", "review_edit", "create_style",
             "create_skill", "learn_style", "list_blocks", "list_moves", "propose_plan", "generate_media", "generation_services",
-            "remember", "forget", "collection_file", "generate_voice", "web_search", "web_read", "web_download"}
+            "remember", "forget", "learn_correction", "collection_file", "generate_voice", "web_search", "web_read", "web_download"}
 
 
 def prepara_download(store: Any, args: dict) -> tuple[list[dict], list[dict]]:
@@ -718,6 +748,14 @@ def execute(store: Any, name: str, args: dict) -> str:
 
     if name == "collection_file":
         return json.dumps(raccolte.leggi_documento(None, args["file"], store.path), ensure_ascii=False)
+
+    if name == "learn_correction":
+        return json.dumps(lezioni.impara(args["rule"], args.get("mistake") or "",
+                                         args.get("area") or "general", args.get("replaces") or ""),
+                          ensure_ascii=False)
+
+    if name == "forget" and args.get("scope") == "corrections":
+        return json.dumps(lezioni.dimentica(args["match"]), ensure_ascii=False)
 
     if name in ("remember", "forget") and args.get("scope") == "project":
         if not store.path:
@@ -996,7 +1034,7 @@ def blocco_raccolta(progetto: str | None, stato_chat: dict, claude_code: bool) -
 def run(store: Any, stato_chat: dict, question: str, run_op: Callable[[str, dict], str],
         refs: list[dict] | None = None, mcp_url: str | None = None,
         fermo: Callable[[], bool] = lambda: False, stile: str | None = None,
-        precedente: str = "") -> Iterator[dict]:
+        precedente: str = "", ritocchi: str = "", dopo_lavoro: bool = False) -> Iterator[dict]:
     """Un turno di conversazione con il modello attivo, come flusso di eventi.
 
     ``stato_chat`` conserva la cronologia nel formato del motore che l'ha
@@ -1004,6 +1042,9 @@ def run(store: Any, stato_chat: dict, question: str, run_op: Callable[[str, dict
     intercambiabili. ``precedente`` e' il testo della conversazione gia' fatta
     su questo progetto: entra quando la cronologia riparte vuota (altro
     modello, sessione di Claude Code persa), cosi' il contesto non si azzera.
+    ``ritocchi``: cosa ha cambiato a mano l'utente dopo l'ultimo turno
+    (``lezioni.Osservatore``). ``dopo_lavoro``: l'assistente ha gia' fatto
+    qualcosa, quindi questo messaggio puo' essere una correzione.
     """
     try:
         p, cfg = llm.attivo()
@@ -1035,6 +1076,12 @@ def run(store: Any, stato_chat: dict, question: str, run_op: Callable[[str, dict
     if ricordi and ricordi != stato_chat.get("memoria_inviata"):
         contenuto.append({"type": "text", "text": ricordi})
         stato_chat["memoria_inviata"] = ricordi
+    # gli errori gia' corretti e lo stile misurato: stessa regola della memoria
+    for chiave, testo in (("lezioni_inviate", lezioni.contesto()),
+                          ("gusto_inviato", gusto.contesto(store.path))):
+        if testo and testo != stato_chat.get(chiave):
+            contenuto.append({"type": "text", "text": testo})
+            stato_chat[chiave] = testo
     # il quaderno di questo video, con la stessa regola
     quaderno = memoria.contesto_progetto(store.path)
     if quaderno and quaderno != stato_chat.get("memoria_progetto_inviata"):
@@ -1061,6 +1108,10 @@ def run(store: Any, stato_chat: dict, question: str, run_op: Callable[[str, dict
                                                       "di incollarne il testo se serve)"})
         else:
             contenuto.append(llm.documento(im["path"]) if pdf else llm.immagine(im["path"]))
+    if ritocchi:
+        contenuto.append({"type": "text", "text": ritocchi})
+    if dopo_lavoro:
+        contenuto.append({"type": "text", "text": lezioni.PROMEMORIA})
     contenuto.append({"type": "text", "text": comando_skill(
         question, p["tipo"] == "claude_code", store.path)})
 

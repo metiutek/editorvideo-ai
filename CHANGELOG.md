@@ -4,6 +4,38 @@ Le voci più recenti stanno in cima.
 
 ## Non rilasciato
 
+### Impara da chi monta, e si parla a voce
+
+- **Microfono nella chat**: si preme, si parla, si preme di nuovo e il testo sta nella casella; con
+  Invio parte subito, Esc butta via. Funziona anche mentre l'assistente lavora. La voce si trascrive su
+  questo computer (faster-whisper, extra `transcribe`): l'audio non esce e non si salva.
+- **Le correzioni diventano regole**: ogni volta che l'utente corregge l'assistente, la regola va in
+  `~/.vedit/LEZIONI.md` (`learn_correction`, dalla chat e da MCP) e torna davanti al modello in ogni
+  video. Una regola che e' servita piu' volte sta in cima. Contano anche le correzioni fatte *con le
+  mani*: alla fine di ogni turno l'editor ricorda com'era il progetto, e al messaggio dopo dice
+  all'assistente cosa gli e' stato cambiato.
+- **Lo stile dell'utente si misura**: a ogni export intero durata dei tagli, titoli, transizioni,
+  effetti e volume della musica entrano in `~/.vedit/gusto.json`, insieme ai ritocchi che vanno sempre
+  dalla stessa parte. Il profilo arriva al modello come punto di partenza; per un video di una raccolta
+  contano i video di quella raccolta.
+- La finestra *Memory* ha due schede in piu': **Corrections** (si modifica) e **Your style**.
+
+### Strumenti che gli altri avevano
+
+- **`sync_audio`**: mette a sincrono microfono esterno e camera, o piu' camere, ascoltandole. Se non e'
+  sicuro non sposta niente, e segnala i registratori che scappano.
+- **`remove_retakes`**: trova le frasi dette due volte e tiene l'ultima.
+- **`freeze_frame`** (`Shift+F` nell'editor) e **`speed_ramp`** (velocita' che cambia dentro la clip).
+
+### Bug corretti
+
+- **Dividere una clip animata** faceva ripartire l'animazione da capo nella seconda meta', con un salto
+  sul taglio: ora i keyframe continuano da dove erano.
+- **Certificati di sistema scaduti** (capita su Windows): il modello per riconoscere i soggetti, ffmpeg,
+  le voci, i media generati e i modelli della chat non si scaricavano ("certificate has expired"). Si
+  riprova con i certificati di certifi, sempre verificandoli.
+- Un keyframe `hold` valutato esattamente sul keyframe seguente dava il valore vecchio.
+
 ### Le mani sul monitor, i marker, le pagine
 
 - **Tutto cio' che si vede si prende col mouse**: un clic sul monitor seleziona titoli, grafiche, riprese

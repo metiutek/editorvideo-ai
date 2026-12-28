@@ -146,3 +146,110 @@ def tighten(store, clip_id: str, min_silence: float = 0.5, pad: float = 0.12,
     res["durata_prima"] = round(prima, 3)
     res["durata_dopo"] = round(max(0.0, prima - res["secondi_tolti"]), 3)
     return res
+
+
+# --------------------------------------------------------------------------
+# frasi ripetute
+# --------------------------------------------------------------------------
+
+PAUSA_FRASE = 0.45         # una pausa cosi' separa due frasi
+RIPRESE_SECONDI = 90.0     # oltre, una frase uguale e' un ritornello, non una ripresa
+RIPRESE_FRASI = 8
+MIN_PAROLE = 3
+
+
+def _parole(testo: str) -> list[str]:
+    import re
+
+    return re.findall(r"\w+", testo.lower())
+
+
+def frasi(trascrizione: dict) -> list[dict]:
+    """La trascrizione come frasi: si stacca sulle pause e sulla punteggiatura forte."""
+    out: list[dict] = []
+    corrente: list[dict] = []
+
+    def chiudi() -> None:
+        if corrente:
+            out.append({"start": corrente[0]["t"], "end": corrente[-1]["e"],
+                        "text": " ".join(w["w"] for w in corrente),
+                        "parole": _parole(" ".join(w["w"] for w in corrente))})
+            corrente.clear()
+
+    for w in (w for s in trascrizione.get("segments") or [] for w in s.get("words") or []):
+        if corrente and w["t"] - corrente[-1]["e"] >= PAUSA_FRASE:
+            chiudi()
+        corrente.append(w)
+        if w["w"].rstrip("\"'»”)").endswith((".", "!", "?", "…")):
+            chiudi()
+    chiudi()
+    return [f for f in out if f["parole"]]
+
+
+def _rifatta(a: list[str], b: list[str]) -> float:
+    """Quanto ``b`` rifa' ``a``: la frase intera, o ``a`` interrotta e ripresa da capo."""
+    from difflib import SequenceMatcher
+
+    if len(a) < MIN_PAROLE:
+        return 0.0
+    intera = SequenceMatcher(None, a, b, autojunk=False).ratio()
+    if len(b) <= len(a):
+        return intera
+    # interrotta: le prime parole devono essere proprio quelle, l'ultima puo' essere mozza
+    testa = b[:len(a)]
+    inizio = SequenceMatcher(None, a, testa, autojunk=False).ratio() if a[:2] == testa[:2] else 0.0
+    return max(intera, inizio)
+
+
+def riprese(trascrizione: dict, soglia: float = 0.78) -> list[dict]:
+    """Le frasi dette piu' volte di fila: ``{start, end, text, kept, similarity}``.
+
+    Si tiene l'ultima versione, che e' quella con cui chi parla si e' fermato. Di
+    ognuna si toglie solo la sua frase (fino all'inizio della seguente): cio' che
+    sta in mezzo, se non e' ripetuto, resta.
+    """
+    fr = frasi(trascrizione)
+    out = []
+    for i, f in enumerate(fr):
+        migliore, chi = 0.0, None
+        for g in fr[i + 1:i + 1 + RIPRESE_FRASI]:
+            if g["start"] - f["end"] > RIPRESE_SECONDI:
+                break
+            s = _rifatta(f["parole"], g["parole"])
+            if s >= soglia and s >= migliore:
+                migliore, chi = s, g
+        if chi is not None:
+            out.append({"start": f["start"], "end": fr[i + 1]["start"], "text": f["text"],
+                        "kept": chi["text"], "kept_at": chi["start"], "similarity": round(migliore, 2)})
+    return out
+
+
+def togli_riprese(store, clip_id: str, apply: bool = False, keep: list[int] | None = None,
+                  soglia: float = 0.78, model_size: str = "small",
+                  language: str | None = None) -> dict:
+    """Trova (e con ``apply`` toglie) le frasi rifatte in una clip parlata."""
+    track, clip = store.clip_or_die(clip_id)
+    if not clip.media:
+        raise ValueError(f"clip {clip_id} has no source file")
+    if clip.reverse:
+        raise ValueError(f"clip {clip_id} plays backwards")
+    tr = analyze.transcribe(store.media_or_die(clip.media).path, model_size, language)
+    k, inizio, fine = abs(clip.speed or 1.0), clip.in_, clip.in_ + clip.source_duration()
+    tieni, trovate, spans = set(keep or ()), [], []
+    # la versione buona deve stare anche lei nella clip, se no si toglie l'unica rimasta
+    dentro = [r for r in riprese(tr, soglia)
+              if r["start"] >= inizio - 0.05 and r["end"] <= fine + 0.05 and r["kept_at"] < fine]
+    for n, r in enumerate(dentro):
+        a = max(0.0, (r["start"] - inizio) / k - 0.05)
+        b = max(a, (r["end"] - inizio) / k - 0.05)      # un filo prima della parola seguente
+        trovate.append({"n": n, "start": round(clip.start + a, 2), "end": round(clip.start + b, 2),
+                        "text": r["text"], "kept": r["kept"], "similarity": r["similarity"]})
+        if n not in tieni:
+            spans.append((a, b))
+    out: dict = {"retakes": trovate}
+    if apply and spans:
+        out.update(cut_ranges(store, clip_id, spans))
+    elif trovate:
+        out["next_step"] = ("read them: a repetition can be on purpose. Then apply=True, "
+                            "with keep=[n, ...] for the ones to leave")
+    return out

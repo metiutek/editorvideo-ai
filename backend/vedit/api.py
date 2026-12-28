@@ -41,7 +41,7 @@ from pydantic import BaseModel
 
 from . import chat as chat_mod
 from . import effects as fx
-from . import (blocchi, captions, domande, ffmpeg, figli, generativo, htmlclip, hw, interscambio, llm, memoria, particelle, presets, progetti, proxy, raccolte,
+from . import (blocchi, captions, dettatura, domande, ffmpeg, figli, generativo, gusto, htmlclip, hw, interscambio, lezioni, llm, memoria, particelle, presets, progetti, proxy, raccolte,
                render, review, social, stili, tts, web)
 from . import piano as piano_mod
 from . import probe as probe_mod
@@ -71,7 +71,7 @@ OPS = {
     "add_clip", "add_text", "add_color", "add_adjustment", "add_html", "add_block", "add_particles", "set_particles", "set_html", "remove_clip", "unlink_clip", "move_clip",
     "ripple_trim", "roll_edit", "slip_clip", "slide_clip", "import_subtitles",
     "set_master_volume", "move_layer", "trim_clip",
-    "split_clip", "set_speed", "set_reverse", "set_transform", "camera_move", "set_audio",
+    "split_clip", "set_speed", "freeze_frame", "speed_ramp", "set_reverse", "set_transform", "camera_move", "set_audio",
     "set_fades", "set_clip", "set_text", "add_effect", "update_effect",
     "remove_effect", "move_effect", "append_sequence", "crossfade", "set_transition", "close_gaps",
     "set_loudnorm", "set_settings", "set_format", "set_cover", "add_covers", "remove_cover", "add_voiceover", "undo", "redo", "save",
@@ -104,6 +104,8 @@ class Session:
         self.consegnati: list[str] = []
         self.in_turno = False
         self.posta_lock = threading.Lock()
+        # cosa cambia a mano l'utente dopo che l'assistente ha finito (lezioni.py)
+        self.osservatore = lezioni.Osservatore()
         # domanda in attesa di risposta nel browser (ask_user, conferma export)
         self.domanda: dict | None = None
         # porta su cui ascolta l'interfaccia: serve a dire a Claude Code dov'e'
@@ -307,6 +309,7 @@ async def _vita(_app):
         MCP_ATTIVO = False
         fine.set()
         _mcp.serve.set()
+        dettatura.OPERAIO.ferma()
         await compito
         _mcp.serve = _mcp.pronto = None
 
@@ -1779,6 +1782,7 @@ def render_start(body: RenderBody) -> dict:
     # leggendo. Senza copia, continuare a montare mentre si esporta cambia il
     # file che sta uscendo — o fa fallire la compilazione a meta'.
     project = _snapshot()
+    percorso = S.store.path if S.store else None
 
     def work() -> None:
         def on_progress(p: dict) -> None:
@@ -1799,6 +1803,8 @@ def render_start(body: RenderBody) -> dict:
                 burn_subtitles=body.burn_subtitles,
             )
             res = render.render(project, opts, on_progress=on_progress)
+            if body.quality != "draft" and body.start is None and body.end is None:
+                _impara_dal_finito(project, percorso)
             S.jobs[job_id].update(state="done", percent=100.0, output=res.output,
                                   mb=round(res.size / 1e6, 2), encoder=res.encoder,
                                   seconds_total=res.seconds, warnings=res.warnings)
@@ -1818,6 +1824,17 @@ def render_start(body: RenderBody) -> dict:
 
     threading.Thread(target=work, daemon=True, name=f"render-{job_id}").start()
     return S.jobs[job_id]
+
+
+def _impara_dal_finito(project, percorso: str | None) -> None:
+    """Un video esportato e' un video approvato: le sue misure e gli ultimi ritocchi a mano
+    entrano nello stile dell'utente. Un errore qui non deve far fallire l'export."""
+    try:
+        gusto.ritocca(S.osservatore.raccogli(project.to_dict(), percorso))
+        gusto.registra(project, percorso)
+    except Exception:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
 
 
 @app.delete("/api/render/{job_id}")
@@ -2357,11 +2374,14 @@ class MemoriaBody(BaseModel):
 
 
 def _file_memoria(scope: str) -> Path | None:
-    """None = la memoria comune; "project" = quella del progetto aperto."""
+    """None = la memoria comune; "project" = quella del progetto aperto; "corrections" =
+    le regole nate dalle correzioni."""
     if scope == "all":
         return None
+    if scope == "corrections":
+        return lezioni.percorso()
     if scope != "project":
-        raise HTTPException(400, "scope is 'all' or 'project'")
+        raise HTTPException(400, "scope is 'all', 'project' or 'corrections'")
     if S.store is None or not S.store.path:
         raise HTTPException(400, "no project open")
     return memoria.file_progetto(S.store.path)
@@ -2383,6 +2403,56 @@ def memoria_scrivi(body: MemoriaBody, scope: str = "all") -> dict:
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {**out, "testo": memoria.leggi(f)}
+
+
+@app.get("/api/gusto")
+def gusto_leggi() -> dict:
+    """Lo stile dell'utente misurato sui video esportati e sui ritocchi a mano (gusto.py)."""
+    p = S.store.path if S.store else None
+    return {**gusto.profilo(p), "testo": gusto.contesto(p), "file": str(gusto._file())}
+
+
+@app.delete("/api/gusto")
+def gusto_azzera() -> dict:
+    gusto.azzera()
+    return gusto_leggi()
+
+
+# il microfono della chat: il testo torna nella casella, l'audio non si conserva
+MAX_DETTATURA = 30 << 20
+
+
+@app.get("/api/dettatura")
+def dettatura_stato() -> dict:
+    return dettatura.stato()
+
+
+@app.post("/api/dettatura/prepara")
+def dettatura_prepara() -> dict:
+    """Premuto il microfono: il modello si carica mentre l'utente parla."""
+    try:
+        dettatura.OPERAIO.prepara()
+    except dettatura.DettaturaError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return dettatura.stato()
+
+
+@app.post("/api/dettatura")
+def dettatura_trascrivi(file: UploadFile = File(...), lingue: str = Form("")) -> dict:
+    dati = file.file.read(MAX_DETTATURA + 1)
+    if len(dati) > MAX_DETTATURA:
+        raise HTTPException(413, "the recording is too long")
+    if not dati:
+        raise HTTPException(400, "the recording is empty: check the microphone")
+    fd, tmp = tempfile.mkstemp(prefix="vedit_dettatura_")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(dati)
+        return dettatura.OPERAIO.trascrivi(tmp, dettatura.lingue_valide(lingue))
+    except dettatura.DettaturaError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    finally:
+        Path(tmp).unlink(missing_ok=True)
 
 
 class StileBody(BaseModel):
@@ -2700,7 +2770,8 @@ def consegna_posta(out):
         arrivati, S.posta = S.posta, []
         S.consegnati.extend(arrivati)
     nota = ("\n\n[Messaggio dell'utente scritto mentre lavori: ha la precedenza sul piano "
-            "in corso, tienine conto da subito]\n" + "\n---\n".join(arrivati))
+            "in corso, tienine conto da subito; se ti corregge, poi learn_correction]\n"
+            + "\n---\n".join(arrivati))
     if isinstance(out, str):
         # l'immagine di un risultato (llm.ConImmagine) non si perde aggiungendo testo
         f = getattr(out, "immagine", None)
@@ -2712,7 +2783,10 @@ def consegna_posta(out):
 
 @app.post("/api/chat/reset")
 def chat_reset() -> dict:
-    """Ricomincia la conversazione di questo progetto (e la toglie dal disco)."""
+    """Ricomincia la conversazione di questo progetto (e la toglie dal disco).
+
+    ``S.osservatore`` resta: cio' che l'assistente ha messo in timeline c'e' ancora.
+    """
     S.chat.clear()
     S.vista = []
     salva_chat()
@@ -2832,6 +2906,12 @@ def chat(body: ChatBody) -> StreamingResponse:
             return f"data: {json.dumps(obj, ensure_ascii=False, default=str)}\n\n"
 
         precedente = conversazioni.testo(S.vista)
+        dopo_lavoro = any(x.get("tools") for x in S.vista if x.get("role") == "assistant")
+        with S.lock:
+            foto = store.project.to_dict()
+        gusto.ritocca(S.osservatore.raccogli(foto, store.path))
+        S.osservatore.inizio(foto, store.path)
+        ritocchi = S.osservatore.racconta()
         S.vista.append({"role": "user", "text": body.message, "refs": body.refs})
         risposta: dict = {"role": "assistant", "text": "", "tools": []}
         S.vista.append(risposta)
@@ -2849,7 +2929,8 @@ def chat(body: ChatBody) -> StreamingResponse:
             S.fermo.clear()
             for ev in chat_mod.run(store, S.chat, body.message, run_op,
                                    refs=body.refs, mcp_url=mcp_url(), fermo=S.fermo.is_set,
-                                   stile=body.stile, precedente=precedente):
+                                   stile=body.stile, precedente=precedente,
+                                   ritocchi=ritocchi, dopo_lavoro=dopo_lavoro):
                 yield from arrivati()
                 _in_vista(risposta, ev)
                 yield send(ev)
@@ -2866,6 +2947,10 @@ def chat(body: ChatBody) -> StreamingResponse:
             with S.posta_lock:
                 S.in_turno = False
                 rimasti, S.posta = S.posta, []
+            if S.store is not None:
+                with S.lock:
+                    foto = S.store.project.to_dict()
+                S.osservatore.fine(foto, S.store.path)
             salva_chat()
         # il progetto e' cambiato: la UI ricarica lo stato completo
         yield send({"type": "end", "non_letti": rimasti, **S.state_of_project()})

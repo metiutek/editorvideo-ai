@@ -337,6 +337,18 @@ export const api = {
   copertina: () => req('/api/cover'),
   // copertine dai fotogrammi migliori del montaggio (Store.make_covers)
   faiCopertine: (body) => req('/api/cover/make', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  // stile misurato sui video esportati (gusto.py)
+  gusto: () => req('/api/gusto'),
+  azzeraGusto: () => req('/api/gusto', { method: 'DELETE' }),
+  // microfono della chat: la voce diventa testo su questo computer (dettatura.py)
+  dettatura: () => req('/api/dettatura'),
+  preparaDettatura: () => req('/api/dettatura/prepara', { method: 'POST' }),
+  trascriviVoce: (audio, lingue) => {
+    const form = new FormData()
+    form.append('file', audio, 'voce')
+    form.append('lingue', lingue)
+    return req('/api/dettatura', { method: 'POST', body: form })
+  },
   salvaMemoria: (testo, scope = 'all') =>
     req(`/api/memoria?scope=${scope}`, {
       method: 'PUT',

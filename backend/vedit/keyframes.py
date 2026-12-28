@@ -103,7 +103,7 @@ def sample(value: Any, t: float = 0.0, default: float = 0.0) -> float:
         return _num(keys[-1].get("v"))
     for a, b in zip(keys, keys[1:]):
         t0, t1 = _num(a.get("t")), _num(b.get("t"))
-        if t0 <= t <= t1:
+        if t0 <= t < t1:            # sul keyframe vale il tratto che comincia, come in expr
             v0, v1 = _num(a.get("v")), _num(b.get("v"))
             span = t1 - t0
             p = 0.0 if span <= 0 else (t - t0) / span
@@ -153,6 +153,37 @@ def expr(value: Any, tvar: str = "t", default: float = 0.0) -> str:
     first_t = _num(keys[0].get("t"))
     out = albero(0, len(tratti))
     return f"if(lt({tvar},{_fmt(first_t)}),{_fmt(_num(keys[0].get('v')))},{out})"
+
+
+def sposta(value: Any, da: float = 0.0, fattore: float = 1.0) -> Any:
+    """L'animazione vista da un'altra origine: ``t`` diventa ``(t - da) * fattore``.
+
+    Serve quando una clip si divide (la seconda meta' comincia a ``da``) o cambia
+    ritmo. Con un easing il keyframe di partenza resta, a un tempo negativo: tagliare
+    una curva a meta' ne cambierebbe la forma. Un tratto lineare si taglia netto.
+    """
+    if not is_kf(value) or (not da and fattore == 1.0):
+        return value
+    keys = [{**k, "t": round((_num(k.get("t")) - da) * fattore, 6)} for k in _sorted_keys(value)]
+    prima = [k for k in keys if k["t"] <= 0]
+    if len(prima) > 1:
+        keys = keys[len(prima) - 1:]
+    if da and keys[0]["t"] < 0:
+        if len(keys) == 1:
+            keys[0]["t"] = 0.0
+        elif str(keys[0].get("ease", "linear")) in ("linear", "hold"):
+            keys[0] = {**keys[0], "t": 0.0, "v": sample(value, da)}
+    return {**value, "kf": keys}
+
+
+def trasforma_clip(clip: Any, da: float = 0.0, fattore: float = 1.0) -> None:
+    """``sposta`` su tutto cio' che in una clip puo' essere animato."""
+    for gruppo, campi in ((clip.transform, ("x", "y", "scale", "rotation", "opacity")),
+                          (clip.audio, ("gain_db", "pan"))):
+        for c in campi:
+            setattr(gruppo, c, sposta(getattr(gruppo, c), da, fattore))
+    for e in clip.effects:
+        e.params = {n: sposta(v, da, fattore) for n, v in e.params.items()}
 
 
 def animated(*values: Any) -> bool:

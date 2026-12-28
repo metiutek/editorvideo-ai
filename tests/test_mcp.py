@@ -260,7 +260,7 @@ async def test_gli_strumenti_citati_esistono_davvero():
     """Le istruzioni non devono promettere strumenti che non ci sono."""
     nomi = {t.name for t in await srv.mcp.list_tools()}
     testo = srv.ISTRUZIONI + guida.leggi(list(guida.CAPITOLI))
-    citati = set(re.findall(r"[a-z]+(?:_[a-z]+)+", testo)) - {"ease_in_out", "gain_db", "memoria_progetto"}
+    citati = set(re.findall(r"[a-z]+(?:_[a-z]+)+", testo)) - {"ease_in_out", "gain_db", "memoria_progetto", "stile_utente"}
     citati = {p for p in citati
               if p in nomi or "_" in p}
     inventati = {c for c in citati if "_" in c and c.isidentifier() and c not in nomi}

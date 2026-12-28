@@ -3,6 +3,7 @@ import { api, chat as sendChat } from './api.js'
 import { FileBrowser, Modal } from './Dialogs.jsx'
 import { useFineTrascinamento } from './trascina.js'
 import Icon from './Icons.jsx'
+import { aggiungi, useMicrofono } from './microfono.js'
 import { dettaglioStrumento, fmt, vociComando } from './util.js'
 
 const TOOL_LABEL = {
@@ -26,6 +27,8 @@ const TOOL_LABEL = {
   normalize_audio: 'normalises the audio', audio_levels: 'measures the levels', check_cuts: 'checks the cuts',
   verify_edit: 'checks the edit', remember: 'remembers it for every project',
   forget: 'forgets a preference', memory: 'reads the memory',
+  learn_correction: 'learns from your correction', freeze_frame: 'freezes a frame', speed_ramp: 'ramps the speed',
+  sync_audio: 'syncs by sound', remove_retakes: 'looks for repeated takes', tighten_speech: 'tightens the speech',
   web_search: 'searches the web', web_read: 'reads a page', web_download: 'downloads from the web',
   WebSearch: 'searches the web', generate_voice: 'generates the voice', snapshot: 'saves a version', match_color: 'matches the colours',
   Glob: 'searches files', WebFetch: 'reads a web page',
@@ -124,6 +127,18 @@ export default function Chat({
   const [scelta, setScelta] = useState(0)     // voce evidenziata nel menu "/"
   const [menuChiuso, setMenuChiuso] = useState(false)
 
+  // la voce: il testo torna nella casella, o parte da solo se si preme Invio
+  const casellaRef = useRef(null)
+  const inviaRef = useRef(null)      // ``send`` di adesso: la frase arriva qualche secondo dopo
+  const inputRef = useRef('')
+  inputRef.current = input
+  const mic = useMicrofono((detto, invia) => {
+    const tutto = aggiungi(inputRef.current, detto)
+    if (invia && inviaRef.current) { inviaRef.current(invia === 'coda', tutto); return }
+    setInput(tutto)
+    casellaRef.current?.focus()
+  }, setError)
+
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [turns, busy, domanda])
 
   // le skill per il menu "/": si rileggono tornando dalle impostazioni
@@ -192,6 +207,8 @@ export default function Chat({
     )
   }
 
+  // si puo' mandare: c'e' del testo, o lo si sta dicendo
+  const pronto = mic.stato === 'ascolta' || (mic.stato === 'fermo' && !!input.trim())
   const addRef = (r) => setRefs((xs) => [...xs, r])
 
   /** Il server legge la pagina o scarica il file: qui arriva il riferimento pronto. */
@@ -233,8 +250,10 @@ export default function Chat({
     return true
   }
 
-  const send = async (inCoda = false) => {
-    const q = input.trim()
+  const send = async (inCoda = false, testo = input) => {
+    // si stava parlando: prima si finisce la frase, poi parte tutto insieme
+    if (mic.stato === 'ascolta') { mic.ferma(inCoda ? 'coda' : true); return }
+    const q = testo.trim()
     if (!q) return
     const cmd = /^\/(\S+)$/.exec(q)
     if (cmd && comando(cmd[1])) return
@@ -261,6 +280,8 @@ export default function Chat({
     setPickArea(false)
     avvia(q, refs)
   }
+
+  inviaRef.current = send
 
   const avvia = async (q, sentRefs) => {
     setBusy(true)
@@ -629,8 +650,20 @@ export default function Chat({
             ))}
           </div>
         )}
+        {mic.stato !== 'fermo' && (
+          <div className="ascolto" role="status" ref={mic.livelloRef}>
+            {mic.stato === 'ascolta' ? (<>
+              <span className="ascoltopunto" />
+              <b>{Math.floor(mic.secondi / 60)}:{String(mic.secondi % 60).padStart(2, '0')}</b>
+              <span className="spacer">Listening. Enter sends, the mic button lets you check the text first</span>
+              <button className="chip" title="Throw the recording away (Esc)" onClick={mic.annulla}>Cancel</button>
+            </>) : (
+              <span>{mic.scarica ? 'Downloading the speech model, only the first time…' : 'Writing what you said…'}</span>
+            )}
+          </div>
+        )}
         <div className="chatbar">
-          <textarea
+          <textarea ref={casellaRef}
             rows={2} value={input}
             placeholder={busy ? 'Write to the assistant while it works… (Alt+Enter: queue for after)'
               : refs.length ? 'What should change? (you can write "in 1", "at 2"…)' : 'Ask for a change… (/ for commands and skills)'}
@@ -644,6 +677,7 @@ export default function Chat({
               if (URL_SOLO.test(testo)) { e.preventDefault(); aggiungiLink(testo) }
             }}
             onKeyDown={(e) => {
+              if (mic.stato === 'ascolta' && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); mic.annulla(); return }
               if (voci?.length) {
                 if (e.key === 'ArrowDown') { e.preventDefault(); setScelta((sceltaVera + 1) % voci.length); return }
                 if (e.key === 'ArrowUp') { e.preventDefault(); setScelta((sceltaVera - 1 + voci.length) % voci.length); return }
@@ -655,15 +689,23 @@ export default function Chat({
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.altKey) }
             }}
           />
+          <button className={`icon mic ${mic.stato === 'ascolta' ? 'on' : ''}`} disabled={mic.stato === 'scrive'}
+            aria-pressed={mic.stato === 'ascolta'}
+            title={mic.stato === 'ascolta' ? 'Stop: the text goes in the box' : 'Talk to the assistant (transcribed on this computer)'}
+            onClick={() => {
+              if (mic.stato === 'ascolta') mic.ferma(false)
+              else mic.avvia()
+              casellaRef.current?.focus()       // Invio ed Esc devono arrivare qui
+            }}><Icon name="voce" /></button>
           {busy ? (<>
-            <button className="icon" disabled={!input.trim()} onClick={() => send(true)}
+            <button className="icon" disabled={!pronto} onClick={() => send(true)}
               title="Queue: send it when the assistant finishes (Alt+Enter)"><Icon name="orologio" /></button>
-            <button className="icon" disabled={!input.trim()} onClick={() => send()}
+            <button className="icon" disabled={!pronto} onClick={() => send()}
               title="Send now: the assistant reads it at its next step (Enter)"><Icon name="invia" /></button>
             <button className="primary icon ferma" title="Stop the assistant"
               onClick={() => api.chatStop().catch(() => {})}><Icon name="ferma" /></button>
           </>) : (
-            <button className="primary icon" disabled={caricando > 0 || !input.trim()} onClick={() => send()}
+            <button className="primary icon" disabled={caricando > 0 || !pronto} onClick={() => send()}
               title="Send (Enter)"><Icon name="invia" /></button>
           )}
         </div>
@@ -1116,14 +1158,21 @@ function SkillMontaggio({ st, setSt, setError }) {
  * l'agente MCP, qui si legge e si corregge a mano. E' un file Markdown.
  */
 function EditorMemoria({ setError, onClose, progetto }) {
-  // la memoria di questo video (<progetto>.memoria.md) o quella di tutti i progetti
+  // il quaderno di questo video, la memoria di tutti i progetti, le regole nate dalle
+  // correzioni (lezioni.py) e lo stile misurato (gusto.py), che si legge e basta
   const [scope, setScope] = useState(progetto ? 'project' : 'all')
+  const [stile, setStile] = useState(null)
   const [testo, setTesto] = useState(null)
   const [letto, setLetto] = useState(null)
   const [file, setFile] = useState('')
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     setTesto(null)
+    if (scope === 'style') {
+      setLetto(null)
+      api.gusto().then((r) => { setStile(r); setFile(r.file) }).catch((e) => { setError(e.message); onClose() })
+      return
+    }
     api.memoria(scope).then((r) => { setTesto(r.testo); setLetto(r.testo); setFile(r.file) })
       .catch((e) => { setError(e.message); onClose() })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1149,22 +1198,55 @@ function EditorMemoria({ setError, onClose, progetto }) {
         <button className={scope === 'all' ? 'on' : ''} disabled={fermo && scope !== 'all'}
           title={fermo ? 'Save or cancel the changes first' : 'Every project'}
           onClick={() => setScope('all')}>All projects</button>
+        <button className={scope === 'corrections' ? 'on' : ''} disabled={fermo && scope !== 'corrections'}
+          title={fermo ? 'Save or cancel the changes first' : 'What you corrected, so it does not happen again'}
+          onClick={() => setScope('corrections')}>Corrections</button>
+        <button className={scope === 'style' ? 'on' : ''} disabled={fermo}
+          title={fermo ? 'Save or cancel the changes first' : 'Learned from the videos you export'}
+          onClick={() => setScope('style')}>Your style</button>
       </div>
       <div className="hint" style={{ marginBottom: 8 }}>
         {scope === 'project'
           ? <>The assistant's notebook for this video only: what you asked, choices made, what is
             left to do. It writes here while it works and reads it back when you reopen the
             project. It travels with the project</>
+          : scope === 'corrections'
+          ? <>Mistakes the assistant made and the rule that came out of each one. It writes here when you
+            correct it, in words or by redoing something by hand, and reads it before every edit.
+            [x3] means it took three corrections. Edit or delete lines freely</>
+          : scope === 'style'
+          ? <>Measured, not asked: cut length, titles, transitions and music of the videos you
+            export, plus what you keep changing by hand. More exports, better guesses</>
           : <>Preferences and choices the assistant keeps for every project: usual format, style,
             voice, channel, things to avoid. It adds them when you state one; edit or delete
             lines freely. Stays on this computer</>}
         {file ? <> (<code>{file}</code>)</> : ''}.
       </div>
-      <textarea className="memoria-testo" value={testo ?? 'loading…'} disabled={testo === null}
+      {scope === 'style' ? (
+        <div className="stilemisurato">
+          {!stile && <p className="hint">Loading…</p>}
+          {stile && !stile.righe.length && !stile.ritocchi.length
+            && <p className="hint">Nothing learned yet: export a video and it starts from there.</p>}
+          {stile?.righe.length > 0 && (<>
+            <b>{stile.video === 1 ? '1 exported video' : `${stile.video} exported videos`}{stile.dove ? ` of ${stile.dove}` : ''}</b>
+            <ul>{stile.righe.map((r) => <li key={r}>{r}</li>)}</ul>
+          </>)}
+          {stile?.ritocchi.length > 0 && (<>
+            <b>What you keep changing</b>
+            <ul>{stile.ritocchi.map((r) => <li key={r}>{r}</li>)}</ul>
+          </>)}
+          {stile && (stile.righe.length > 0 || stile.ritocchi.length > 0) && (
+            <button className="chip" title="Start learning again from the next export"
+              onClick={() => api.azzeraGusto().then(setStile).catch((e) => setError(e.message))}>Forget my style</button>
+          )}
+        </div>
+      ) : <textarea className="memoria-testo" value={testo ?? 'loading…'} disabled={testo === null}
         spellCheck={false} onChange={(e) => setTesto(e.target.value)}
         placeholder={scope === 'project'
           ? '## requests\n- end on the logo, 30 seconds\n\n## todo\n- final music'
-          : '## preferences\n- my videos are 9:16 for Reels'} />
+          : scope === 'corrections'
+          ? '## titles\n- on vertical videos titles stay under 64 px'
+          : '## preferences\n- my videos are 9:16 for Reels'} />}
     </Modal>
   )
 }

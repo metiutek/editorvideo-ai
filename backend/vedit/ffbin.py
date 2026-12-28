@@ -28,8 +28,9 @@ import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
+from . import rete
 from .proxy import cache_dir
 
 NAMES = ("ffmpeg", "ffprobe")
@@ -75,7 +76,7 @@ def installed() -> dict[str, str | None]:
 
 def _scarica(url: str, dest: Path, progress=None) -> None:
     req = Request(url, headers={"User-Agent": "vedit"})
-    with urlopen(req, timeout=60) as r:  # noqa: S310 - URL fissi, non arrivano dall'utente
+    with rete.apri(req, timeout=60) as r:
         totale = int(r.headers.get("Content-Length") or 0)
         fatto = 0
         with dest.open("wb") as f:

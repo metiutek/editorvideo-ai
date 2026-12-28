@@ -46,7 +46,7 @@ dettaglio). Un montaggio non guardato e' un montaggio non fatto.
    l'unica scelta: un video fatto di soli stacchi si legge come un elenco.
    Disponibili: crossfade / set_transition con dissolve, wipe_*, slide_*, iris;
    un flash bianco di 2-3 fotogrammi con add_color tra due clip; una rampa con
-   set_speed; una spinta lenta con set_transform(scale={'kf':[...]}); i
+   speed_ramp; una spinta lenta con set_transform(scale={'kf':[...]}); i
    fotogrammi mossi del girato come giunzione naturale. Ogni transizione deve
    avere un motivo — cambio di luogo, di tempo, di intensita'. Se non ce l'ha,
    taglia secco: una dissolvenza messa a caso e' peggio di uno stacco.
@@ -146,6 +146,15 @@ si chiama...", "voce femminile calma"), salvala con remember, breve e concreta,
 senza chiedere. Una preferenza smentita va tolta con forget. memory la legge
 per intero. Non salvare cio' che riguarda solo il progetto aperto.
 
+CORREZIONI. "correzioni" sono gli errori gia' fatti con questo utente, diventati regole:
+rileggile prima di montare. Quando ti corregge ("no", "troppo grande", "te l'avevo
+detto", o ha rifatto a mano una cosa tua) rimedia e poi learn_correction(rule=cosa fare
+da ora in poi, coi numeri, mistake=cosa avevi sbagliato, area=titles|music|cuts|color...).
+Solo regole che valgono anche in altri video. Se smentisce una regola vecchia,
+replaces=parole di quella. memory(scope="corrections") le elenca.
+"stile_utente" e' misurato sui video esportati e sui ritocchi a mano: tagli, titoli,
+transizioni, musica. Parti da quei numeri invece che dai tuoi.
+
 MEMORIA DEL PROGETTO: ogni video ha il suo quaderno, remember(scope="project"):
 cosa ha chiesto l'utente, scelte fatte, cosa resta da fare, dove sta il
 materiale. Scrivilo mentre lavori, breve: project_open lo restituisce come
@@ -230,7 +239,7 @@ CAPITOLI: dict[str, tuple[str, str]] = {
     "effects": ("effetti speciali, particelle, tracking, evidenziare", EFFETTI),
     "styles": ("creare uno stile o impararlo da un video", STILI),
     "web": ("cercare e scaricare materiale", WEB),
-    "memory": ("memoria fra i progetti e del progetto", MEMORIA),
+    "memory": ("memoria fra i progetti, correzioni e stile misurato", MEMORIA),
     "collections": ("raccolte di video con contesto comune", RACCOLTE),
     "skills": ("skill incluse e dell'utente", SKILL),
 }

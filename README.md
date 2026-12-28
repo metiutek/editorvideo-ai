@@ -11,7 +11,7 @@
   <a href="https://github.com/metiutek/editorvideo-ai/actions/workflows/ci.yml"><img src="https://github.com/metiutek/editorvideo-ai/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
   <a href="https://pypi.org/project/vedit-mcp/"><img src="https://img.shields.io/pypi/v/vedit-mcp.svg?style=flat-square" alt="PyPI"/></a>
   <a href="https://pypi.org/project/vedit-mcp/"><img src="https://img.shields.io/pypi/pyversions/vedit-mcp.svg?style=flat-square" alt="Python versions"/></a>
-  <img src="https://img.shields.io/badge/AI%20tools-130-blueviolet?style=flat-square" alt="130 AI tools"/>
+  <img src="https://img.shields.io/badge/AI%20tools-148-blueviolet?style=flat-square" alt="148 AI tools"/>
   <img src="https://img.shields.io/badge/runs-100%25%20local-brightgreen?style=flat-square" alt="Runs locally"/>
   <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License"/>
 </p>
@@ -141,7 +141,7 @@ difference between a demo and something you would actually cut a video with:
 
 | | |
 |---|---|
-| **An agent can actually edit** | 130 MCP tools that are the *same* operations as the buttons: cut, split, speed, keyframes, effects, transitions, render. Nothing is agent-only, nothing is UI-only. |
+| **An agent can actually edit** | 148 MCP tools that are the *same* operations as the buttons: cut, split, speed, keyframes, effects, transitions, render. Nothing is agent-only, nothing is UI-only. |
 | **The agent can see what it did** | `preview_frame` returns the **real rendered frame**, `preview_grid` the whole edit as a contact sheet. An agent that guesses produces garbage; this one looks. |
 | **It cuts on the beat, for real** | `music_beats` returns BPM, beat and bar length, first-beat offset and an energy profile, so cuts land on the music instead of near it. |
 | **It picks the takes** | `plan_edit` splits shots longer than 12s into their own segments and scores them individually — three minutes of continuous footage becomes dozens of candidates with a real in-point. |
@@ -685,7 +685,8 @@ multiband compressor, tape saturation, stereo width, effects on a whole track (F
 **sidechain compressor** (the music ducks by itself whenever the voice track plays), limiter,
 noise reduction, gate, **de-esser**, reverb, echo, pitch shift, dynamic normalisation, two-pass
 EBU R128 normalisation of the mix, and **VST3/AU plugins** through pedalboard (pick an installed
-plugin, tweak its parameters in the panel); `duck_music`, `jl_cut`, `detach_audio`.
+plugin, tweak its parameters in the panel); `duck_music`, `jl_cut`, `detach_audio`; `sync_audio`
+aligns an external microphone or a second camera by listening to both.
 A **mixer** tab with one strip per track plus the master: fader in dB, mute/solo, and meters
 (peak, RMS, peak hold) read under the playhead from levels the server measures by rendering
 each track on its own — the levels that will end up in the file. **5.1 surround**: switch the
@@ -699,7 +700,7 @@ comes out with six channels (AAC at double bitrate, Opus, PCM), an `.mp3` folds 
 `music_beats` (BPM, bars, energy profile, cut grid), `check_cuts`, `smooth_cuts`,
 `preview_grid`, `verify_edit`.
 
-**Speech and subject** *(extras)* — `transcribe`, `make_captions`, `tighten_speech`,
+**Speech and subject** *(extras)* — `transcribe`, `make_captions`, `tighten_speech`, `remove_retakes`,
 `censor_speech`; `detect_subjects`, `track_mask`, `auto_reframe`, `remove_background`,
 `pin_to_subject`, `highlight_subject`.
 
@@ -803,6 +804,22 @@ lasting preferences there (usual format, style, voice, channel, things you don't
 `remember` / `forget`, and read them back at every project. Edit it by hand, or from the
 bookmark button in the assistant tab.
 
+**It learns from your corrections** — every time you correct the assistant, the rule that comes
+out of it goes into `~/.vedit/LEZIONI.md` (`learn_correction`) and is read back before every edit,
+in every project. Rules that took more than one correction come first. Corrections made *by hand*
+count too: the editor compares the project with how the assistant left it, and tells it what you
+changed. This part needs the in-app assistant; an MCP agent saves what you tell it in words.
+
+**It learns your style** — each full export is measured (shot length, titles, transitions,
+effects, music level) into `~/.vedit/gusto.json`, together with the things you keep adjusting the
+same way. The assistant and MCP agents start from those numbers; inside a collection, from that
+collection's videos. Both are in the memory button of the assistant tab (*Corrections*, *Your style*).
+
+**Talk to it** — the microphone in the chat: click, speak, click again to check the text, or press
+Enter to send it. Speech is transcribed on your computer with faster-whisper (`transcribe` extra;
+the model, about 500 MB, downloads the first time) and the audio is not kept.
+`VEDIT_DETTATURA_DEVICE=cuda` moves it to the GPU.
+
 **Collections** — one folder for any group of videos that belong together: a YouTube or
 TikTok channel, family videos, a client, a series, a course. It holds all its videos (one
 project each), plus a **collection memory** and **reference images** (logo, thumbnails,
@@ -865,6 +882,11 @@ backend/vedit/
   tts.py         voice from text: OpenAI-compatible, ElevenLabs, Piper, system voice
   social.py      publishing: YouTube (OAuth, resumable upload), TikTok inbox
   memoria.py     memory across projects (~/.vedit/MEMORIA.md)
+  lezioni.py     corrections turned into rules (~/.vedit/LEZIONI.md)
+  gusto.py       your style, measured on exported videos
+  dettatura.py   the chat microphone: local speech to text
+  velocita.py    freeze frames and speed ramps
+  sincrono.py    sync clips by sound (sync_audio)
   raccolte.py    collections: many videos sharing a memory and reference images
   progetti.py    project files: duplicate, rename, move, delete to the trash
   allinea.py     when the voice says what, in timeline seconds (speech_times)

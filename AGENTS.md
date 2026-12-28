@@ -123,6 +123,12 @@ backend/vedit/
   generativo.py  immagini e video generati (OpenAI e compatibili, fal.ai), chiavi in ~/.vedit/gen.json
   social.py      pubblicare su YouTube e TikTok
   memoria.py     memoria comune a tutti i progetti (~/.vedit/MEMORIA.md)
+  lezioni.py     correzioni dell'utente diventate regole (~/.vedit/LEZIONI.md) e ritocchi a mano
+  gusto.py       stile dell'utente misurato sui video esportati (~/.vedit/gusto.json)
+  dettatura.py   microfono della chat: faster-whisper caldo in un processo a parte
+  velocita.py    fermo immagine e rampe di velocita'
+  sincrono.py    clip a sincrono ascoltandole (sync_audio)
+  rete.py        urlopen con i certificati di riserva: usalo al posto di urllib.request.urlopen
   raccolte.py    raccolte: cartella di video con memoria e riferimenti comuni
   progetti.py    file dei progetti: duplicare, rinominare, spostare, cestino
   allinea.py     tempi della voce in timeline (speech_times) e metodo dei video a voce
@@ -244,6 +250,12 @@ il modello pydantic resta quello che valida.
 [{"media": "m1b1a", "start": 0.0,   "in": 122.5, "duration": 1.5},
  {"media": "m9155", "start": 1.5,   "in": 98.5,  "duration": 0.75}]
 ```
+
+I keyframe contano dall'inizio della clip: chi divide o cambia ritmo a una clip li porta con
+`keyframes.trasforma_clip` (lo fa gia' `Store._dividi`), se no la seconda meta' rifa' l'animazione
+da capo. `speed_ramp` (`velocita.rampa`) e' una fila di tratti a velocita' costante sui confini dei
+fotogrammi: il grafo non conosce curve di velocita'. `sync_audio` (`sincrono.py`) sotto soglia non
+sposta: un sincrono sbagliato sembra fatto.
 
 Per ritoccare i tagli gia' fatti c'e' `trim_edit` (`Store.ripple_trim`, `roll_edit`,
 `slip_clip`, `slide_clip`): spostano bordi senza aprire buchi ne' creare sovrapposizioni. Tutti
@@ -479,6 +491,23 @@ dalla pastiglia in cima (`/api/llm/rapido`, `llm.imposta_rapido`): Claude Code r
 `memory` da MCP e dalla chat; `project_create` e `project_open` restituiscono `memoria`, e la
 chat la passa al modello una volta per conversazione. Ci va solo cio' che vale oltre il
 progetto aperto.
+
+**Correzioni e stile.** `lezioni.py`: `learn_correction` scrive in `~/.vedit/LEZIONI.md`
+(`VEDIT_LEZIONI`) una regola con quante volte e' servita; una regola uguale conta, una con numeri
+diversi e' un'altra. Le correzioni *a mano* le vede `lezioni.Osservatore` (`api.S.osservatore`): foto
+del progetto a inizio e fine turno, e al turno dopo il confronto dice al modello cosa e' cambiato,
+con `[TUA]` su cio' che aveva messo lui; cose solo spostate (un ripple) si contano, non si elencano.
+Un campo nuovo della clip che e' una scelta di montaggio va in `_CAMPI`/`_SOTTO`. `gusto.py` misura
+il progetto a ogni export intero e non bozza (`api._impara_dal_finito`, `render_video`) e registra i
+ritocchi: nel profilo entra solo cio' su cui i video sono d'accordo (`ACCORDO`, `MIN_RITOCCHI`). Il
+testo e' in inglese perche' lo mostra anche la UI. I due blocchi arrivano alla chat una volta per
+conversazione e quando cambiano (`chat.run`), a MCP con `project_create`/`project_open`
+(`correzioni`, `stile_utente`). UI: schede *Corrections* e *Your style* di `EditorMemoria`.
+
+**Microfono.** `frontend/src/microfono.js` registra, `/api/dettatura` trascrive con
+`dettatura.OPERAIO`: un processo figlio col modello caldo, avviato da `/api/dettatura/prepara` quando
+si preme il pulsante e chiuso dopo dieci minuti fermo. Protocollo a righe JSON su stdin/stdout. Niente
+`hotwords`: provate, peggiorano. `frontend/voce.mjs` prova i gesti con microfono e server finti.
 
 **Raccolte.** `raccolte.py`: una raccolta e' una cartella per qualunque gruppo di video
 (canale YouTube o TikTok, video di famiglia, cliente, serie) con `raccolta.json` (nome,

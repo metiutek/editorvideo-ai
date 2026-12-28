@@ -615,7 +615,7 @@ claude mcp add vedit -- vedit-mcp
 Per gli altri client (Cursor, Codex, VS Code) la configurazione equivalente e il flusso
 consigliato degli strumenti stanno in [`AGENTS.md`](AGENTS.md).
 
-130 strumenti: creazione progetto, import, taglio/split/trim, tracce (aggiungere,
+148 strumenti: creazione progetto, import, taglio/split/trim, tracce (aggiungere,
 riordinare, solo, blocco), velocità e reverse, transform con keyframe, effetti video e audio,
 dissolvenze incrociate, normalizzazione EBU R128, render, e `preview_frame` che **restituisce
 l'immagine vera** del fotogramma — così l'agente vede quello che ha montato invece di
@@ -878,6 +878,23 @@ le tue preferenze durature (formato abituale, stile, voce, canale, cose che non 
 `remember` / `forget`, e le rileggono a ogni progetto. Si modifica a mano, o dal pulsante col
 segnalibro nella scheda assistente.
 
+**Impara dalle correzioni** — ogni volta che correggi l'assistente, la regola che ne esce va in
+`~/.vedit/LEZIONI.md` (`learn_correction`) e viene riletta prima di ogni montaggio, in ogni
+progetto. Le regole servite piu' volte stanno in cima. Contano anche le correzioni fatte *con le
+mani*: l'editor confronta il progetto con com'era quando l'assistente ha finito e gli dice cosa hai
+cambiato. Questa parte vale per l'assistente dell'editor; un agente MCP salva cio' che gli dici a parole.
+
+**Impara il tuo stile** — ogni export intero viene misurato (durata delle inquadrature, titoli,
+transizioni, effetti, volume della musica) in `~/.vedit/gusto.json`, insieme alle cose che ritocchi
+sempre nello stesso verso. Assistente e agenti MCP partono da quei numeri; dentro una raccolta, dai
+video di quella raccolta. Tutti e due si vedono dal pulsante della memoria nella scheda
+dell'assistente (*Corrections*, *Your style*).
+
+**Parlargli** — il microfono nella chat: un clic, parli, un altro clic per rileggere il testo, o
+Invio per mandarlo. La voce si trascrive sul tuo computer con faster-whisper (extra `transcribe`; il
+modello, circa 500 MB, si scarica la prima volta) e l'audio non si conserva.
+`VEDIT_DETTATURA_DEVICE=cuda` la sposta sulla GPU.
+
 **Raccolte** — una cartella per qualunque gruppo di video che stanno insieme: un canale
 YouTube o TikTok, i video di famiglia, un cliente, una serie, un corso. Contiene tutti i suoi
 video (un progetto ciascuno), piu' una **memoria della raccolta** e delle **immagini di
@@ -942,6 +959,11 @@ backend/vedit/
   tts.py         voce dal testo: compatibili OpenAI, ElevenLabs, Piper, voce di sistema
   social.py      pubblicare: YouTube (OAuth, caricamento a riprese), casella TikTok
   memoria.py     memoria fra i progetti (~/.vedit/MEMORIA.md)
+  lezioni.py     correzioni diventate regole (~/.vedit/LEZIONI.md)
+  gusto.py       lo stile dell'utente, misurato sui video esportati
+  dettatura.py   il microfono della chat: voce in testo sul computer
+  velocita.py    fermo immagine e rampe di velocita'
+  sincrono.py    clip a sincrono ascoltandole (sync_audio)
   raccolte.py    raccolte: tanti video con memoria e immagini di riferimento comuni
   progetti.py    file dei progetti: duplicare, rinominare, spostare, eliminare nel cestino
   allinea.py     quando la voce dice cosa, in secondi di timeline (speech_times)

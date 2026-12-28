@@ -17,6 +17,8 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
+from . import rete
+
 MAX_PAGINA = 3_000_000       # byte letti da una pagina web
 MAX_SCARICO = 500_000_000    # byte scaricati per un media
 MAX_VOCI = 150               # file elencati per una cartella
@@ -88,7 +90,7 @@ def risolvi_link(url: str, cartella: Path) -> dict:
         raise ValueError("an address starting with http:// or https:// is needed")
     cartella.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept": "*/*"})
-    with urllib.request.urlopen(req, timeout=30) as res:
+    with rete.apri(req, timeout=30) as res:
         ct = (res.headers.get("Content-Type") or "").lower()
         if ct.startswith(_MEDIA_CT):
             nome = _nome_da_url(url, "" if Path(p.path).suffix else _ext_da_tipo(ct))

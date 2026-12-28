@@ -1395,6 +1395,9 @@ class Store:
         second.id = new_id("c")
         second.start = at
         second.duration = tail
+        # i keyframe contano dall'inizio della clip: senza spostarli la seconda meta'
+        # rifarebbe l'animazione da capo, con un salto sul taglio
+        kf.trasforma_clip(second, head)
         if clip.reverse:
             # all'indietro la testa in timeline e' la *fine* del tratto sorgente:
             # la seconda meta' parte dall'attacco, la prima si sposta avanti
@@ -1779,6 +1782,19 @@ class Store:
         self._allinea(clip)
         self._done()
         return clip
+
+    def freeze_frame(self, clip_id: str, at: float, duration: float = 1.0) -> Clip:
+        """Ferma l'immagine al tempo di timeline ``at``: il seguito si sposta (velocita.py)."""
+        from . import velocita
+
+        return velocita.fermo(self, clip_id, at, duration)
+
+    def speed_ramp(self, clip_id: str, preset: str | None = None, points: list | None = None,
+                   keep_audio: bool = False) -> dict:
+        """Velocita' che cambia dentro la clip: un preset o ``[{t, speed}]`` (velocita.py)."""
+        from . import velocita
+
+        return velocita.rampa(self, clip_id, preset, points, keep_audio)
 
     def set_reverse(self, clip_id: str, reverse: bool = True) -> Clip:
         track, clip = self.clip_for_edit(clip_id)

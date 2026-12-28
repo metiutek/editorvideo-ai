@@ -36,7 +36,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import ffmpeg
+from . import ffmpeg, rete
 
 MOTORI: list[dict] = [
     {"id": "openai", "nome": "OpenAI (or compatible)", "chiave": True, "env": "OPENAI_API_KEY",
@@ -234,7 +234,7 @@ def _post(url: str, headers: dict, body: dict, timeout: float = 180) -> bytes:
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
                                  headers={"Content-Type": "application/json", **headers})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with rete.apri(req, timeout=timeout) as r:
             return r.read()
     except urllib.error.HTTPError as exc:
         dettaglio = exc.read().decode("utf-8", "replace")[:400]

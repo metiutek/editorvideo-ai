@@ -31,7 +31,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import codex
+from . import codex, rete
 
 # --------------------------------------------------------------------------
 # catalogo
@@ -442,7 +442,7 @@ def _post_stream(url: str, chiave: str, body: dict) -> Iterator[dict]:
     if chiave:
         headers["Authorization"] = f"Bearer {chiave}"
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers)
-    with urllib.request.urlopen(req, timeout=300) as res:
+    with rete.apri(req, timeout=300) as res:
         for raw in res:
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
@@ -603,6 +603,11 @@ chiama apply_style (con lo stile scelto), aggiungi testi, grafica e accenti sui
 momenti forti, e non dire che hai finito finche' review_edit da' avvisi.
 Se l'utente vuole uno stile che non esiste, crealo con create_style (guida piu'
 ricetta) e poi applicalo con apply_style.
+
+Quando l'utente ti corregge, a parole o rifacendo a mano una cosa tua, rimedia e poi
+salva la regola con learn_correction (cosa fare da ora in poi, concreta): senza chiedere
+e senza annunciarlo. Gli "Errori gia' fatti" e lo "Stile di chi monta" che ti arrivano
+valgono piu' delle tue abitudini.
 
 Per un video raccontato da una voce (explainer, short faceless, animazioni senza
 girato) leggi guide("voice") e segui quel metodo:
@@ -831,7 +836,7 @@ def chiedi_con_immagini(prompt: str, percorsi: list[str], timeout: float = 240.0
                 headers["Authorization"] = f"Bearer {_chiave(p, cfg)}"
             req = urllib.request.Request(_indirizzo(p, cfg) + "/chat/completions",
                                          data=json.dumps(body).encode("utf-8"), headers=headers)
-            with urllib.request.urlopen(req, timeout=timeout) as res:
+            with rete.apri(req, timeout=timeout) as res:
                 d = json.loads(res.read().decode("utf-8", "replace"))
             return str(((d.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
         if tipo == "codex":
