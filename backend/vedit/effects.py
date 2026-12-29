@@ -12,6 +12,7 @@ si auto-descrivono da questo registro, non serve toccare altro.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -254,12 +255,15 @@ def _f_glow(p: dict, c: Ctx) -> list[str]:
     Restituisce un blocco con ``;`` interni: resta valido perche' il primo
     filtro riceve dalla virgola precedente e l'ultimo non ha etichetta di
     uscita, quindi la catena prosegue normalmente.
+
+    In RGB: lo screen sui piani di colore YUV, dove il neutro e' 128, tingeva tutto di magenta.
     """
+    rgb = "gbrap10le" if c.profondo else "gbrap"
     sigma = fnum(num(p, "sigma", 12) * c.scale)
     amount = fnum(num(p, "amount", 0.5))
     a, b, bb = c.uid("glwa"), c.uid("glwb"), c.uid("glwc")
     return [
-        f"split[{a}][{b}];[{b}]gblur=sigma={sigma}[{bb}];"
+        f"format={rgb},split[{a}][{b}];[{b}]gblur=sigma={sigma}[{bb}];"
         f"[{a}][{bb}]blend=all_mode=screen:all_opacity={amount}"
     ]
 
@@ -278,13 +282,76 @@ def _f_denoise(p: dict, c: Ctx) -> list[str]:
     return [f"hqdn3d={fnum(s)}:{fnum(s * 0.75)}:{fnum(s * 1.5)}:{fnum(s * 1.5)}"]
 
 
+def _chiave(filtri: str, p: dict, c: Ctx) -> list[str]:
+    """Una chiave che toglie dalla trasparenza che c'e' gia', con la maschera ripulita.
+
+    I filtri di ffmpeg riscrivono l'alpha da capo: due chiavi in fila si annullavano, e le bande
+    trasparenti di una ripresa adattata al quadro tornavano nere. Qui la maschera nuova si
+    moltiplica per quella di prima. Poi le stesse quattro rifiniture di ogni keyer: buchi neri e
+    bianchi chiusi, bordo stretto o allargato, bordo sfumato.
+    """
+    rgb = "gbrap10le" if c.profondo else "gbrap"
+    grigio = "gray10le" if c.profondo else "gray"
+    a, b, q, m, k, o = (c.uid(n) for n in ("kya", "kyb", "kyq", "kym", "kyk", "kyo"))
+    nero = max(0.0, min(99.0, num(p, "clean_black", 0))) / 100
+    bianco = max(nero + 0.01, 1 - max(0.0, min(99.0, num(p, "clean_white", 0))) / 100)
+    pulisci = []
+    if nero > 0 or bianco < 1:
+        pulisci.append(f"lut=y=clip((val-{fnum(nero)}*maxval)/{fnum(bianco - nero)}\\,0\\,maxval)")
+    bordo = num(p, "shrink", 0) * c.scale
+    pulisci += ["erosion" if bordo > 0 else "dilation"] * min(20, round(abs(bordo)))
+    morbido = max(0.0, num(p, "soften", 0)) * c.scale
+    if morbido > 0:
+        pulisci.append(f"gblur=sigma={fnum(morbido)}")
+    pulisci.append(f"format={grigio}")
+    return [
+        f"format={rgb},split=3[{a}][{b}][{q}];"
+        f"[{b}]{filtri},extractplanes=a,{','.join(pulisci)}[{m}];"
+        f"[{q}]extractplanes=a,format={grigio}[{o}];[{m}][{o}]blend=all_mode=multiply[{k}];"
+        f"[{a}][{k}]mergeplanes=0x00010210:format={rgb}"
+    ]
+
+
 def _f_chromakey(p: dict, c: Ctx) -> list[str]:
     color = str(val(p, "color", "green"))
-    out = [
-        "format=yuva420p",
+    # il filtro porta il colore in YUV con la matrice BT.601: i pixel devono fare la stessa strada
+    out = _chiave(
+        "scale=out_color_matrix=bt601:out_range=tv,format=yuva444p,"
         f"chromakey=color={esc_str(color)}:similarity={fnum(num(p, 'similarity', 0.20))}"
-        f":blend={fnum(num(p, 'blend', 0.05))}",
-    ]
+        f":blend={fnum(num(p, 'blend', 0.05))}", p, c)
+    return out + _senza_riflesso(color, p)
+
+
+def _f_colorkey(p: dict, c: Ctx) -> list[str]:
+    color = str(val(p, "color", "#ff0000"))
+    out = _chiave(f"format=rgba,colorkey=color={esc_str(color)}:similarity={fnum(num(p, 'similarity', 0.15))}"
+                  f":blend={fnum(num(p, 'blend', 0.05))}", p, c)
+    return out + _senza_riflesso(color, p)
+
+
+def _f_lumakey(p: dict, c: Ctx) -> list[str]:
+    return _chiave(f"format=yuva444p,lumakey=threshold={fnum(num(p, 'threshold', 0))}"
+                   f":tolerance={fnum(num(p, 'tolerance', 0.1))}:softness={fnum(num(p, 'softness', 0.05))}", p, c)
+
+
+def _f_channels(p: dict, c: Ctx) -> list[str]:
+    solo = str(val(p, "show", "all"))
+    if solo in ("red", "green", "blue"):
+        k = solo[0]
+        return ["colorchannelmixer=" + ":".join(f"{o}{i}={int(i == k)}" for o in "rgb" for i in "rgb")]
+    return ["colorchannelmixer=" + ":".join(f"{k[0]}{k[0]}={fnum(num(p, k, 1))}" for k in ("red", "green", "blue"))]
+
+
+def _f_alpha(p: dict, c: Ctx) -> list[str]:
+    """La maschera da guardare: bianco cio' che resta, nero cio' che sparisce."""
+    return ["extractplanes=a,format=gray,format=yuva420p"]
+
+
+def _senza_riflesso(color: str, p: dict) -> list[str]:
+    r, g, b = _rgb(color)
+    if max(g, b) <= r + 0.1:
+        return []       # un fondale rosso o grigio non lascia riflessi verdi o blu da togliere
+    out = []
     quanto = max(0.0, min(100.0, num(p, "despill_amount", 100))) / 100
     if flag(p, "despill", True) and quanto > 0:
         # Il riflesso del fondale sui bordi del soggetto. Prima era chromanr,
@@ -489,6 +556,21 @@ def _f_tint(p: dict, c: Ctx) -> list[str]:
     return ["colorchannelmixer=" + ":".join(f"{k}={fnum(v)}" for k, v in zip(nomi, m))]
 
 
+def _font_dei_sottotitoli(path: str) -> str | None:
+    """Dove sta il font nominato in un .ass, se e' uno di vedit o aggiunto dall'utente."""
+    if not path.lower().endswith((".ass", ".ssa")):
+        return None
+    from . import fonts
+
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            testa = f.read(8000)
+    except OSError:
+        return None
+    m = re.search(r"^Style:[^,]*,([^,]+),", testa, re.M)
+    return fonts.cartella_per(m.group(1)) if m else None
+
+
 def _f_subtitles(p: dict, c: Ctx) -> list[str]:
     """Imprime un file di sottotitoli (.ass, .srt, .vtt) nell'immagine.
 
@@ -502,6 +584,9 @@ def _f_subtitles(p: dict, c: Ctx) -> list[str]:
     forza = str(val(p, "force_style", "")).strip()
     if forza:
         args.append(f"force_style='{esc_str(forza)}'")
+    cartella = _font_dei_sottotitoli(path)
+    if cartella:
+        args.append(f"fontsdir='{esc_path(cartella)}'")
     if abs(c.scale - 1.0) > 1e-6:
         # in preview il fotogramma e' piu' piccolo: senza questo i sottotitoli
         # verrebbero disegnati alla dimensione del progetto e uscirebbero
@@ -1198,6 +1283,14 @@ def _a_dynnorm(p: dict, c: Ctx) -> list[str]:
 # registro
 # --------------------------------------------------------------------------
 
+# le rifiniture della maschera, uguali per ogni chiave (_chiave)
+_BORDO_CHIAVE = (
+    Param("clean_black", 0, min=0, max=60, desc="clears what is left of the background, in %"),
+    Param("clean_white", 0, min=0, max=60, desc="fills the holes in the subject, in %"),
+    Param("shrink", 0, min=-10, max=10, desc="edge in px: positive tightens, negative widens"),
+    Param("soften", 0, min=0, max=20, desc="edge blur in px"),
+)
+
 _DEFS: tuple[EffectDef, ...] = (
     EffectDef(
         "grade", "video", "Colour grade",
@@ -1307,11 +1400,42 @@ _DEFS: tuple[EffectDef, ...] = (
             Param("color", "green", kind="color"),
             Param("similarity", 0.20, min=0.01, max=1),
             Param("blend", 0.05, min=0, max=1),
+            *_BORDO_CHIAVE,
             Param("despill", True, kind="bool"),
             Param("despill_amount", 100, min=0, max=100,
                   desc="how much screen spill to remove from the edges, in %"),
         ),
         _f_chromakey, "Removes the green/blue screen, making it transparent.",
+    ),
+    EffectDef(
+        "colorkey", "video", "Colour key (RGB)",
+        (
+            Param("color", "#ff0000", kind="color"),
+            Param("similarity", 0.15, min=0.01, max=1),
+            Param("blend", 0.05, min=0, max=1),
+            *_BORDO_CHIAVE,
+            Param("despill", True, kind="bool"),
+            Param("despill_amount", 100, min=0, max=100, desc="green or blue spill to remove from the edges, in %"),
+        ),
+        _f_colorkey, "Removes any one colour, compared in RGB: red, white, a flat background.",
+    ),
+    EffectDef(
+        "lumakey", "video", "Luma key",
+        (
+            Param("threshold", 0, min=0, max=1, desc="brightness to remove: 0 black, 1 white"),
+            Param("tolerance", 0.1, min=0, max=1),
+            Param("softness", 0.05, min=0, max=1),
+            *_BORDO_CHIAVE,
+        ),
+        _f_lumakey, "Removes the dark or the bright part of the picture: smoke, fire, logos on black or white.",
+    ),
+    EffectDef(
+        "channels", "video", "RGB channels",
+        (
+            Param("red", 1, min=0, max=2), Param("green", 1, min=0, max=2), Param("blue", 1, min=0, max=2),
+            Param("show", "all", kind="enum", choices=("all", "red", "green", "blue"), desc="look at one channel alone, in grey"),
+        ),
+        _f_channels, "How much of the red, green and blue channel, or one alone.",
     ),
     EffectDef(
         "crop", "video", "Crop",
@@ -1633,6 +1757,8 @@ _DEFS: tuple[EffectDef, ...] = (
 )
 
 EFFECTS: dict[str, EffectDef] = {d.name: d for d in _DEFS}
+# solo per guardare un nodo (nodi.py, "a:"): fuori dal catalogo, nessuno lo puo' applicare
+_INTERNI = {"_alpha": EffectDef("_alpha", "video", "Matte", (), _f_alpha)}
 
 
 def build_chain(effects, ctx: Ctx, kind: str) -> list[str]:
@@ -1641,11 +1767,70 @@ def build_chain(effects, ctx: Ctx, kind: str) -> list[str]:
     for e in effects:
         if not getattr(e, "enabled", True):
             continue
-        d = EFFECTS.get(e.type)
+        d = EFFECTS.get(e.type) or _INTERNI.get(e.type)
         if d is None or d.kind != kind:
             continue
-        out.extend(f for f in d.build(dict(e.params or {}), ctx) if f)
+        filtri = [f for f in d.build(dict(e.params or {}), ctx) if f]
+        if kind == "video" and filtri:
+            filtri = _solo_dove(filtri, ctx, getattr(e, "mask", None), float(getattr(e, "mix", 1.0)))
+        out.extend(filtri)
     return out
+
+
+FORME_MASCHERA = ("ellipse", "rectangle")
+_MASCHERA = {"shape": "ellipse", "x": 0, "y": 0, "w": 300, "h": 300, "feather": 0.3, "invert": False}
+
+
+def valida_maschera(m: dict) -> dict:
+    """La maschera di un effetto, con tutte le voci; x e y possono avere keyframe."""
+    if not isinstance(m, dict):
+        raise ValueError("mask needs an object: " + ", ".join(_MASCHERA))
+    ignote = set(m) - set(_MASCHERA)
+    if ignote:
+        raise ValueError(f"unknown mask fields: {sorted(ignote)}; allowed: {sorted(_MASCHERA)}")
+    out = {**_MASCHERA, **m}
+    if out["shape"] not in FORME_MASCHERA:
+        raise ValueError(f"mask shape {out['shape']!r} not allowed, choose from {list(FORME_MASCHERA)}")
+    for k in ("x", "y"):
+        if kf.is_kf(out[k]):
+            kf.validate(out[k])
+        else:
+            out[k] = float(out[k])
+    for k in ("w", "h"):
+        out[k] = max(2.0, float(out[k]))
+    out["feather"] = max(0.0, min(1.0, float(out["feather"])))
+    out["invert"] = bool(out["invert"])
+    return out
+
+
+def _solo_dove(filtri: list[str], c: Ctx, maschera: dict | None, mix: float) -> list[str]:
+    """L'effetto solo dentro una forma sfumata, o dosato, sopra l'immagine di partenza.
+
+    La maschera vale anche per la trasparenza (``shuffleplanes`` la copia nel piano alpha):
+    una chiave colore dentro un riquadro non deve bucare il resto. In RGB, come ``_f_grade``.
+    """
+    mix = max(0.0, min(1.0, mix))
+    if mix <= 0:
+        return []
+    if not maschera and mix >= 1:
+        return filtri
+    rgb = "gbrap10le" if c.profondo else "gbrap"
+    a, b, m, g, q, f, k = (c.uid(n) for n in ("fma", "fmb", "fmm", "fmg", "fmq", "fmf", "fmk"))
+    if maschera:
+        w, h, x, y = _box(maschera, c)
+        png = colore.finestra(maschera["shape"], w, h, max(0.0, min(1.0, num(maschera, "feather", 0.3))))
+        fuori = "negate," if maschera.get("invert") else ""
+        forma = (f"movie='{esc_path(png)}'[{f}];[{m}]format=gray,lut=y=0[{q}];"
+                 f"[{q}][{f}]overlay=x='{x}':y='{y}':format=yuv444,format=gray,{fuori}")
+    else:
+        forma = f"[{m}]format=gray,lut=y=maxval,"
+    dose = f"lut=y=val*{fnum(mix)}," if mix < 1 else ""
+    return [
+        f"format={rgb},split=3[{a}][{b}][{m}];"
+        f"[{b}]{','.join(filtri)},format={rgb}[{g}];"
+        f"{forma}{dose}format={rgb},shuffleplanes=0:1:2:0[{k}];"
+        f"[{a}][{g}][{k}]maskedmerge"
+    ]
 
 
 def describe(kind: str | None = None) -> list[dict]:

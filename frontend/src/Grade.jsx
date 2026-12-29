@@ -1,6 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
-import { Anim, Check, Row } from './Params.jsx'
+import { Anim, Check, Row, etichetta } from './Params.jsx'
+import SceltaColore from './SceltaColore.jsx'
+import { provando } from './prova.js'
+import { tintaDi } from './colori.js'
 import { curvaMorbida, daRuota, aRuota } from './util.js'
 
 /**
@@ -19,8 +22,8 @@ const TARATURE = [
   ['pivot', 'Pivot', 0.05, 0.95, 0.005, 0.435], ['saturation', 'Saturation', 0, 3, 0.01, 1]]
 const CURVE = [['master', 'All', '#e8e6f5'], ['red', 'R', '#ff6b6b'], ['green', 'G', '#5fd68a'], ['blue', 'B', '#6fa8ff'],
   ['hue_hue', 'Hue', '#ff8a5c'], ['hue_sat', 'Hue sat', '#ff8a5c'], ['hue_lum', 'Hue lum', '#ff8a5c']]
-const COLORI = [['skin', { hue: 20, width: 40, sat_min: 0.15, sat_max: 0.75 }], ['sky', { hue: 210, width: 70 }],
-  ['foliage', { hue: 100, width: 90 }]]
+const COLORI = [['skin', '#d99a7c', { hue: 20, width: 40, sat_min: 0.15, sat_max: 0.75 }], ['sky', '#5b9bd8', { hue: 210, width: 70 }],
+  ['foliage', '#6fa544', { hue: 100, width: 90 }]]
 const QUAL = [['hue', 'Hue', 0, 360, 1, 0], ['width', 'Width', 5, 360, 1, 60], ['sat_min', 'Min saturation', 0, 1, 0.01, 0.1],
   ['sat_max', 'Max saturation', 0, 1, 0.01, 1], ['lum_min', 'Min brightness', 0, 1, 0.01, 0],
   ['lum_max', 'Max brightness', 0, 1, 0.01, 1], ['soft', 'Softness', 0.01, 0.5, 0.01, 0.1]]
@@ -51,7 +54,7 @@ function Cursore({ nome, valore, min, max, passo, base, onChange }) {
     <label className={`gcursore ${Math.abs(v - base) > 1e-9 ? 'mosso' : ''}`} title="Double-click to reset">
       <span>{nome[0].toUpperCase() + nome.slice(1)}</span>
       <input type="range" aria-label={nome} min={min} max={max} step={passo} value={v}
-        onChange={(e) => setBozza(+e.target.value)} onPointerUp={manda} onKeyUp={manda} onBlur={manda}
+        onChange={(e) => { const n = +e.target.value; setBozza(n); provando(() => onChange(n)) }} onPointerUp={manda} onKeyUp={manda} onBlur={manda}
         onDoubleClick={() => { setBozza(null); onChange(base) }} />
       <output>{tondo(v, 2)}</output>
     </label>
@@ -64,7 +67,7 @@ function Ruota({ nome, cosa, valore, onChange }) {
   const { x, y } = aRuota(v)
   const ultimo = useRef(null)
   const manda = () => { if (ultimo.current) onChange(ultimo.current); ultimo.current = null; setBozza(null) }
-  const metti = (n) => { ultimo.current = n; setBozza(n) }
+  const metti = (n) => { ultimo.current = n; setBozza(n); provando(() => onChange(n)) }
   const sul = (e) => {
     const r = e.currentTarget.getBoundingClientRect()
     trascina(e, (ev) => metti({ ...daRuota((ev.clientX - r.left) / r.width * 2 - 1, (ev.clientY - r.top) / r.height * 2 - 1),
@@ -131,6 +134,7 @@ function Curve({ valore, onChange }) {
       const nuovo = [tondo(a * k, tinta ? 1 : 4), tondo(tinta ? (1 - 2 * q) * ampio : 1 - q, tinta && ampio > 1 ? 1 : 4)]
       ultima = lista.map((p, j) => (j === i ? nuovo : p))
       setBozza(ultima)
+      provando(() => salva(ultima))
     }, () => { setBozza(null); salva(ultima) })
   }
   const nuovo = (e) => {
@@ -201,8 +205,15 @@ export default function Grade({ spec, params = {}, onChange, clipTime }) {
         <summary>Only one colour</summary>
         <div className="gschede">
           <button className={`chip ${pieno(q) ? '' : 'on'}`} onClick={() => onChange({ qualifier: {} })}>Off</button>
-          {COLORI.map(([n, v]) => <button key={n} className="chip" onClick={() => onChange({ qualifier: v })}>{n}</button>)}
-          {!pieno(q) && <button className="chip" onClick={() => onChange({ qualifier: { hue: 0, width: 60 } })}>Custom</button>}
+          <span className="tinte">{COLORI.map(([n, c, v]) => (
+            <button key={n} type="button" title={etichetta(n)} aria-label={etichetta(n)} aria-pressed={q?.hue === v.hue}
+              className={q?.hue === v.hue ? 'on' : ''} style={{ background: c }} onClick={() => onChange({ qualifier: v })} />
+          ))}</span>
+          {/* il colore preso dalla palette, o dal video col contagocce, diventa la tinta da correggere */}
+          <SceltaColore piccolo nome="Colour to grade" value={pieno(q) ? `hsl(${q.hue} 70% 55%)` : ''} onChange={(c) => {
+            const t = tintaDi(c)
+            onChange({ qualifier: t.s < 0.08 ? { hue: 0, width: 360, sat_min: 0, sat_max: 0.15 } : { hue: t.h, width: 50 } })
+          }} />
         </div>
         {pieno(q) && (<>
           <div className="garco" style={{ '--h': q.hue, '--w': q.width }} />

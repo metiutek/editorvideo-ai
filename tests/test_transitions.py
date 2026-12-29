@@ -20,6 +20,27 @@ def _due_clip(assets, tmp_path, dur=1.5):
     return s, a, b
 
 
+def test_ridimensiona_e_rimuove_incrocio(assets, tmp_path):
+    s, a, b = _due_clip(assets, tmp_path)
+    c = s.add_clip(b.media, duration=1)
+    with pytest.raises(EditError):
+        s.crossfade(a.id, b.id, 0)
+    s.crossfade(a.id, b.id, 0.6, "iris")
+    s.crossfade(a.id, b.id, 0.25, "dissolve")
+    assert b.start == pytest.approx(a.end - 0.25)
+    assert a.audio.fade_out == b.audio.fade_in == 0.25
+    assert c.start == pytest.approx(b.end)
+    s = Store.open(str(tmp_path / "p.json"))
+    assert s.summary("full")["tracks"][0]["clips"][0]["crossfade_to"] == b.id
+    s.crossfade(a.id, b.id, 0)
+    clips = s.summary("full")["tracks"][0]["clips"]
+    assert "crossfade_to" not in clips[0]
+    assert clips[0]["audio"]["fade_out"] == clips[1]["audio"]["fade_in"] == 0
+    assert [clip["start"] for clip in clips] == [0, 1.5, 3]
+    assert s.undo()
+    assert s.summary("full")["tracks"][0]["clips"][1]["start"] == 1.25
+
+
 def test_tipo_sconosciuto(assets, tmp_path):
     s, a, b = _due_clip(assets, tmp_path)
     with pytest.raises(EditError, match="unknown"):
@@ -48,6 +69,9 @@ def test_transizione_renderizza(kind, assets, tmp_path):
     out = tmp_path / f"{kind}.mp4"
     render.render(s.project, render.RenderOptions(output=str(out), quality="draft"))
     assert Path(out).stat().st_size > 0
+    # A metà del passaggio entrambe le sorgenti devono contribuire al file.
+    r, g, blue = _colore_medio(out, a.end - 0.3)
+    assert r > 30 and g > 15 and blue < 15, (kind, r, g, blue)
 
 
 @pytest.mark.slow
@@ -93,15 +117,15 @@ def test_anteprima_coincide_col_render(assets, tmp_path):
     assert _colore_medio(da_render) == pytest.approx(_colore_medio(da_preview), abs=18)
 
 
-def _colore_medio(png: Path) -> tuple:
+def _colore_medio(png: Path, t: float = 0) -> tuple:
     import subprocess
 
     from vedit import ffmpeg
 
     raw = subprocess.run([
         ffmpeg.binary("ffmpeg"), "-hide_banner", "-loglevel", "error", "-i", str(png),
-        "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
-    ], capture_output=True).stdout
+        "-ss", str(t), "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+    ], capture_output=True, check=True).stdout
     return tuple(raw[:3])
 
 

@@ -21,6 +21,7 @@ import math
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -268,7 +269,9 @@ def build_command(project: Project, opts: RenderOptions, workdir: Path,
     want_video = opts.video and def_v is not None
     want_audio = opts.audio and def_a is not None
 
-    info = hw.detect()
+    # Il monitor usa esplicitamente x264. Non fargli attendere il collaudo
+    # degli encoder hardware al primo avvio. AV1 richiede comunque la verifica.
+    info = hw.detect() if want_video and (opts.prefer_hw or _codec_video(opts, def_v) == "av1") else hw.HWInfo({}, [])
     enc = "libx264"
     if want_video:
         codec = _codec_video(opts, def_v)
@@ -1027,6 +1030,84 @@ def render_a_pezzi(project: Project, opts: RenderOptions, confini: list[float], 
     return args, durata, avvisi, encoder[0]
 
 
+def _sorgenti(inputs: list[str]) -> list[tuple[int, int, Path]]:
+    """Gli ingressi che leggono un tratto di un filmato: (inizio, indice del file, copia pronta)."""
+    trovati, da = [], 0
+    for i, a in enumerate(inputs):
+        if i and inputs[i - 1] == "-i":
+            opz = inputs[da:i - 1]
+            if "-ss" in opz and "-t" in opz and "-loop" not in opz and "-f" not in opz:
+                h = hashlib.sha256(json.dumps(["tempi", *opz]).encode())
+                _firma_file(a, Path("-"), h)
+                trovati.append((da, i, _cache_dir() / "sorgenti" / f"{h.hexdigest()[:24]}.mkv"))
+            da = i + 1
+    return trovati
+
+
+def _ingressi_pronti(inputs: list[str]) -> list[str]:
+    """Al posto dei filmati, i loro fotogrammi gia' decodificati, per quelli che ci sono."""
+    out = list(inputs)
+    for da, i, copia in reversed(_sorgenti(inputs)):
+        if copia.exists():
+            # i tempi della copia contano: senza, ffmpeg la farebbe ripartire da zero
+            out[da:i + 1] = ["-seek_timestamp", "1", "-ss", "0", "-i", str(copia)]
+    return out
+
+
+def _fotogramma_opts(project: Project, t: float, width: int | None, use_proxy: bool, workdir: Path,
+                     ) -> CompileOptions:
+    fps = project.settings.fps
+    w = width or project.settings.width
+    w += w % 2          # il jpeg in 4:2:0 non ha larghezze dispari
+    h = int(round(w * project.settings.height / project.settings.width))
+    h += h % 2
+    # l'istante va all'inizio del suo fotogramma, che e' quello che il render
+    # mostra li': a meta' dell'ultimo fotogramma di una clip il tratto
+    # visibile era troppo corto per produrne uno e l'anteprima usciva nera
+    t = math.floor(max(0.0, t) * fps + 1e-6) / fps
+    a, b = t, t + max(2.0 / fps, 0.05)
+    return CompileOptions(
+        width=w, height=h, fps=fps, use_proxy=use_proxy, audio=False, video=True,
+        start=a, end=b, workdir=str(workdir),
+        html_files=_html_files(project, w, h, fps, a, b),
+    )
+
+
+def scalda(project: Project, t: float, width: int | None = None, use_proxy: bool = True) -> int:
+    """Tiene pronti i fotogrammi delle riprese che si vedono in ``t``.
+
+    Chi regola un effetto chiede lo stesso istante decine di volte: aprire il
+    file e decodificarlo da capo era piu' di meta' dell'attesa. Ritorna quante
+    riprese ha preparato.
+    """
+    with tempfile.TemporaryDirectory(prefix="vedit_frame_", ignore_cleanup_errors=True) as wd:
+        c = compile_project(project, _fotogramma_opts(project, t, width, use_proxy, Path(wd)))
+    fatte = 0
+    for da, i, copia in _sorgenti(c.inputs):
+        if copia.exists():
+            continue
+        copia.parent.mkdir(parents=True, exist_ok=True)
+        tmp = copia.with_name(f"~{os.getpid()}_{threading.get_ident()}_{copia.name}")
+        try:
+            ffmpeg.run(ffmpeg.base_cmd() + c.inputs[da:i + 1]
+                       # coi tempi della sorgente, non riportati sulla griglia dell'encoder
+                       + ["-map", "0:v:0", "-fps_mode", "passthrough", "-enc_time_base", "1:1000",
+                          "-c:v", "ffv1", "-g", "1", str(tmp)], timeout=60)
+            os.replace(tmp, copia)
+            fatte += 1
+        except (ffmpeg.FFmpegError, OSError, subprocess.TimeoutExpired):
+            tmp.unlink(missing_ok=True)      # senza, si decodifica come sempre
+    if fatte:
+        proxy.pota(_cache_dir() / "sorgenti", 256 * 2**20, riposo_s=60)
+    return fatte
+
+
+# I valori JPEG sono sempre BT.601 a gamma piena, il video e' BT.709: senza
+# convertire, il fotogramma "esatto" aveva i colori diversi dal file esportato
+# (un rosso 224,33,65 si vedeva 207,10,64).
+_PER_JPEG = "scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p"
+
+
 def render_frame(project: Project, t: float, output: str, width: int | None = None,
                  use_proxy: bool = True) -> str:
     """Estrae un singolo frame della timeline al tempo ``t`` (thumbnail/ispezione)."""
@@ -1034,29 +1115,16 @@ def render_frame(project: Project, t: float, output: str, width: int | None = No
     out.parent.mkdir(parents=True, exist_ok=True)
     workdir = Path(tempfile.mkdtemp(prefix="vedit_frame_"))
     try:
-        fps = project.settings.fps
-        w = width or project.settings.width
-        w += w % 2          # il jpeg in 4:2:0 non ha larghezze dispari
-        h = int(round(w * project.settings.height / project.settings.width))
-        h += h % 2
-        # l'istante va all'inizio del suo fotogramma, che e' quello che il render
-        # mostra li': a meta' dell'ultimo fotogramma di una clip il tratto
-        # visibile era troppo corto per produrne uno e l'anteprima usciva nera
-        t = math.floor(max(0.0, t) * fps + 1e-6) / fps
-        a, b = t, t + max(2.0 / fps, 0.05)
-        copts = CompileOptions(
-            width=w, height=h, fps=fps, use_proxy=use_proxy, audio=False, video=True,
-            start=a, end=b, workdir=str(workdir),
-            html_files=_html_files(project, w, h, fps, a, b),
-        )
-        c = compile_project(project, copts)
+        c = compile_project(project, _fotogramma_opts(project, t, width, use_proxy, workdir))
         script = workdir / "fg.txt"
-        script.write_text(c.filtergraph, encoding="utf-8")
-        args = ffmpeg.base_cmd() + c.inputs + [
-            "-filter_complex_script", str(script), "-map", f"[{c.video_label}]",
+        grafo, uscita = c.filtergraph, c.video_label
+        if out.suffix.lower() in (".jpg", ".jpeg"):
+            grafo, uscita = f"{grafo};\n[{uscita}]{_PER_JPEG}[jpg]", "jpg"
+        script.write_text(grafo, encoding="utf-8")
+        ffmpeg.run(ffmpeg.base_cmd() + _ingressi_pronti(c.inputs) + [
+            "-filter_complex_script", str(script), "-map", f"[{uscita}]",
             "-frames:v", "1", "-q:v", "3", str(out),
-        ]
-        ffmpeg.run(args, timeout=600)
+        ], timeout=600)
         return str(out.resolve())
     finally:
         shutil.rmtree(workdir, ignore_errors=True)

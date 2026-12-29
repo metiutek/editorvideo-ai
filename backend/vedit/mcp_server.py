@@ -32,6 +32,7 @@ from . import analyze, captions, cleanup, colormatch, ops
 # domande_mod: in ask_user il parametro si chiama domande
 from . import domande as domande_mod
 from . import effects as fx
+from . import fonts as fonts_mod
 from . import apprendi, blocchi, estensioni, ffmpeg, generativo, guida, gusto, hw, lezioni, memoria, moves, particelle, piano, progetti, raccolte, sincrono, social, tts, web, probe, proxy, render, review, stili, story, versions, vision
 from .model import TRANSITIONS
 from .store import EditError, Store, rapporto
@@ -753,20 +754,21 @@ def add_clip(media: str, track: str | None = None, start: float | None = None,
 
 @_strumento()
 def add_text(text: str, start: float = 0.0, duration: float = 3.0, track: str | None = None,
-             font_size: int = 64, color: str = "white", align: str = "center",
-             box: bool = False, box_color: str = "black", box_opacity: float = 0.5,
-             border_width: int = 0, font_file: str | None = None,
-             project: str | None = None) -> dict:
+             font_size: int = 64, color: str | None = None, align: str = "center",
+             box: bool | None = None, box_color: str | None = None, box_opacity: float | None = None,
+             border_width: int | None = None, font: str | None = None, look: str | None = None,
+             font_file: str | None = None, project: str | None = None) -> dict:
     """Aggiunge un titolo/sottotitolo in sovrimpressione.
 
+    ``font`` e' un nome di list_fonts ("Montserrat Black", "Bebas Neue"); ``look`` un
+    titolo gia' vestito (pop, yellow, label, elegant, cinema...: list_fonts li elenca).
     Il testo sta su tutto il canvas: per spostarlo usa set_transform (x, y),
     per animarlo in entrata usa keyframe su opacity o y.
     """
-    c = _store(project).add_text(
-        text, track, start, duration, font_size=font_size, color=color, align=align,
-        box=box, box_color=box_color, box_opacity=box_opacity,
-        border_width=border_width, font_file=font_file,
-    )
+    stile = {"color": color, "box": box, "box_color": box_color, "box_opacity": box_opacity,
+             "border_width": border_width, "font": font, "look": look, "font_file": font_file}
+    c = _store(project).add_text(text, track, start, duration, font_size=font_size, align=align,
+                                 **{k: v for k, v in stile.items() if v is not None})
     return _clip_view(c)
 
 
@@ -882,6 +884,18 @@ def add_block(block: str, vars: dict | None = None, start: float = 0.0,
     """
     c = _store(project).add_block(block, vars, track, start, duration)
     return {**_clip_view(c), "block": block}
+
+
+@_strumento()
+def set_block(clip: str, vars: dict, project: str | None = None) -> dict:
+    """Cambia testo, colori o misure di una grafica messa con add_block, senza rifarla.
+
+    Solo le voci da cambiare; null rimette il valore di partenza.
+    """
+    from . import blocchi
+
+    c = _store(project).set_block(clip, vars)
+    return {"clip": c.id, **blocchi.parametri(c.html)}
 
 
 @_strumento()
@@ -1073,13 +1087,32 @@ def set_text(clip: str, text: str | None = None, font_size: int | None = None,
              color: str | None = None, align: str | None = None, box: bool | None = None,
              box_color: str | None = None, box_opacity: float | None = None,
              border_width: int | None = None, border_color: str | None = None,
+             font: str | None = None, look: str | None = None,
              font_file: str | None = None, project: str | None = None) -> dict:
-    """Modifica il contenuto o lo stile di una clip di testo."""
+    """Modifica il contenuto o lo stile di una clip di testo. ``font`` e ``look`` da list_fonts."""
     c = _store(project).set_text(
         clip, text=text, font_size=font_size, color=color, align=align, box=box,
         box_color=box_color, box_opacity=box_opacity, border_width=border_width,
-        border_color=border_color, font_file=font_file)
+        border_color=border_color, font_file=font_file, font=font, look=look)
     return {"id": c.id, "text": c.text.text, "font_size": c.text.font_size}
+
+
+@_strumento()
+def list_fonts(query: str = "", category: str = "") -> dict:
+    """I font per add_text e set_text, e i ``look`` (titoli gia' vestiti).
+
+    Senza filtri quelli inclusi per categoria (bold, clean, elegant, handwritten, fun, tech)
+    e i preferiti dell'utente; ``query`` cerca anche fra quelli del computer. Nelle
+    grafiche html basta nominare la famiglia in font-family.
+    """
+    return fonts_mod.riassunto(query, category)
+
+
+@_strumento()
+async def install_font(source: str) -> dict:
+    """Aggiunge un font: un file .ttf/.otf, un link diretto, o il nome di una famiglia
+    libera ("Lobster", "Raleway"). Resta a disposizione di tutti i progetti."""
+    return {"fonts": await _off(fonts_mod.installa, source)}
 
 
 @_strumento()
@@ -1230,35 +1263,61 @@ def list_effects(kind: str | None = None, name: str | None = None) -> list[dict]
 
 @_strumento()
 def add_effect(type: str, clip: str | None = None, params: dict | None = None,
-               project: str | None = None) -> dict:
+               index: int | None = None, mask: dict | None = None, project: str | None = None) -> dict:
     """Applica un effetto a una clip, a una traccia o al master (clip=None).
 
     Con l'id di una traccia in ``clip`` ("A1") l'effetto audio lavora sul bus: tutte le
     clip insieme, prima del fader. Per il colore di piu' riprese: add_adjustment.
 
-    I parametri sono validati contro il catalogo: vedi list_effects.
+    I parametri sono validati contro il catalogo: vedi list_effects. ``index``: il posto nella
+    catena (assente = in fondo). ``mask`` limita un effetto video a una forma sfumata:
+    {"shape": "ellipse"|"rectangle", "x", "y", "w", "h" (pixel dall'angolo in alto a sinistra,
+    x e y anche a keyframe), "feather": 0-1, "invert": bool}.
     """
-    e = _store(project).add_effect(clip, type, params)
+    e = _store(project).add_effect(clip, type, params, index, mask)
     lst = _store(project)._effect_list(clip)
-    return {"clip": clip, "index": len(lst) - 1, "type": e.type, "params": e.params}
+    return {"clip": clip, "index": next(i for i, x in enumerate(lst) if x is e), "type": e.type, "params": e.params}
 
 
 @_strumento()
 def update_effect(index: int, clip: str | None = None, params: dict | None = None,
-                  enabled: bool | None = None, project: str | None = None) -> dict:
-    """Modifica i parametri di un effetto gia' applicato (index da project_info)."""
-    e = _store(project).update_effect(clip, index, params, enabled)
-    return {"clip": clip, "index": index, "type": e.type, "params": e.params, "enabled": e.enabled}
+                  enabled: bool | None = None, mask: dict | bool | None = None,
+                  mix: float | None = None, project: str | None = None) -> dict:
+    """Modifica un effetto gia' applicato (index da project_info).
+
+    ``mask`` come in add_effect, solo le voci da cambiare; False la toglie. ``mix`` 0-1:
+    quanto dell'effetto si vede sopra l'immagine di partenza (solo effetti video).
+    """
+    e = _store(project).update_effect(clip, index, params, enabled, mask, mix)
+    return {"clip": clip, "index": index, "type": e.type, "params": e.params, "enabled": e.enabled,
+            **({"mask": e.mask} if e.mask else {}), **({"mix": e.mix} if e.mix != 1 else {})}
 
 
 @_strumento()
-def move_effect(index: int, to: int, clip: str | None = None,
+def auto_key(clip: str, index: int | None = None, effect: str = "chromakey", t: float | None = None,
+             point: list[float] | None = None, project: str | None = None) -> dict:
+    """Toglie un fondale regolandosi da solo: colore e soglie misurati sull'immagine.
+
+    ``effect``: chromakey (verde/blu), colorkey (un colore qualunque, in RGB), lumakey (nero o
+    bianco). ``point`` [x, y] in frazioni del quadro per dire quale colore, altrimenti i bordi.
+    ``index`` rimisura una chiave gia' messa. ``t``: secondi di timeline del fotogramma.
+    """
+    return _store(project).auto_key(clip, index, effect, t, point)
+
+
+@_strumento()
+def move_effect(index: int, to: int, clip: str | None = None, to_clip: str | None = None,
                 project: str | None = None) -> dict:
     """Sposta un effetto nella catena: l'ordine cambia il risultato.
 
     Denoise prima di sharpen pulisce e poi incide; l'ordine opposto incide anche
     il rumore e poi lo ammorbidisce. Stessi due effetti, immagini diverse.
+    Con ``to_clip`` (id, o "master") l'effetto passa a un'altra catena, con le sue scelte.
     """
+    if to_clip:
+        verso = None if to_clip == "master" else to_clip
+        _store(project).transfer_effect(clip, index, verso, to)
+        return {"clip": verso, "catena": [e.type for e in _store(project)._effect_list(verso)]}
     lst = _store(project).move_effect(clip, index, to)
     return {"clip": clip, "catena": [e.type for e in lst]}
 
@@ -1567,7 +1626,7 @@ async def make_captions(clip: str | None = None, path: str | None = None,
                         output: str | None = None, format: str = "ass",
                         karaoke: bool = True, burn: bool = True,
                         max_chars: int = 42, uppercase: bool = False,
-                        size: int = 64, primary: str = "#FFE100",
+                        size: int = 64, font: str | None = None, primary: str = "#FFE100",
                         secondary: str = "#FFFFFF", margin_v: int = 120,
                         model: str = "small", language: str | None = None,
                         clips: list[str] | None = None,
@@ -1576,7 +1635,7 @@ async def make_captions(clip: str | None = None, path: str | None = None,
 
     format: ass (consigliato, porta il karaoke parola per parola stile
     TikTok/Reel) | srt | vtt. I colori sono #RRGGBB: ``primary`` e' la parola
-    gia' pronunciata, ``secondary`` quella che deve ancora arrivare.
+    gia' pronunciata, ``secondary`` quella che deve ancora arrivare; ``font`` da list_fonts.
 
     Con ``clip`` i tempi vengono riportati all'inizio della clip, cosi' i
     sottotitoli restano in sincrono anche se la clip parte a meta' del file, e
@@ -1587,7 +1646,7 @@ async def make_captions(clip: str | None = None, path: str | None = None,
         esiti = {}
         for cid in clips:
             r = await make_captions(clip=cid, format=format, karaoke=karaoke, burn=burn,
-                                    max_chars=max_chars, uppercase=uppercase, size=size,
+                                    max_chars=max_chars, uppercase=uppercase, size=size, font=font,
                                     primary=primary, secondary=secondary, margin_v=margin_v,
                                     model=model, language=language, project=project)
             esiti[cid] = r["righe"]
@@ -1621,7 +1680,10 @@ async def make_captions(clip: str | None = None, path: str | None = None,
     else:
         nome = clip or os.getpid()
         out = str(Path(tempfile.gettempdir()) / f"vedit_captions_{nome}.{format}")
-    st = captions.CaptionStyle(size=size, primary=primary, secondary=secondary,
+    if font:
+        fonts_mod.controlla(font)
+    famiglia, grassetto = fonts_mod.per_sottotitoli(font)
+    st = captions.CaptionStyle(font=famiglia, bold=grassetto, size=size, primary=primary, secondary=secondary,
                                margin_v=margin_v, uppercase=uppercase)
     kw = {"style": st, "karaoke": karaoke, "width": larghezza, "height": altezza} \
         if format == "ass" else {}

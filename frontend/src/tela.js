@@ -126,12 +126,21 @@ export const ancoraTesto = (clip, canvas) => {
 }
 
 /** Effetti con un'area da tirare sul monitor: x/y dall'angolo in alto a sinistra. */
-export const areeDi = (clip, t) => (clip?.effects || []).filter((e) => e.enabled !== false
+export const areeDi = (clip, t) => [...areeEffetti(clip, t), ...areeMaschere(clip, t)]
+
+/** La forma a cui un effetto e' limitato (Effect.mask): si tira come le altre aree. */
+const areeMaschere = (clip, t) => (clip?.effects || []).map((e, i) => ({ e, i: e.i ?? i })).filter(({ e }) => e.mask && e.enabled !== false)
+  .map(({ e, i }) => {
+    const n = (k) => Number(sampleKf(e.mask[k] ?? 0, t)) || 0
+    return { i, id: `m${i}`, type: e.type, maschera: true, params: e.mask, tonda: e.mask.shape === 'ellipse', x: n('x'), y: n('y'), w: n('w'), h: n('h') }
+  })
+
+const areeEffetti = (clip, t) => (clip?.effects || []).filter((e) => e.enabled !== false
   && (/^mask_/.test(e.type) || e.type === 'crop' || (e.type === 'grade' && ['ellipse', 'rectangle'].includes(e.params?.window))))
   .map((e) => {
     const p = e.params || {}
     const n = (k, base) => Number(sampleKf(p[k] ?? base, t)) || 0
-    return { i: e.i, type: e.type, params: p, tonda: p.window === 'ellipse',
+    return { i: e.i, id: `${e.i}`, type: e.type, params: p, tonda: p.window === 'ellipse',
       x: n('x', 0), y: n('y', 0), w: n('w', e.type === 'crop' ? 1920 : 300), h: n('h', e.type === 'crop' ? 1080 : 300) }
   })
 

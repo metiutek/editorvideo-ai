@@ -184,6 +184,8 @@ def trasforma_clip(clip: Any, da: float = 0.0, fattore: float = 1.0) -> None:
             setattr(gruppo, c, sposta(getattr(gruppo, c), da, fattore))
     for e in clip.effects:
         e.params = {n: sposta(v, da, fattore) for n, v in e.params.items()}
+        if e.mask:
+            e.mask = {n: sposta(v, da, fattore) for n, v in e.mask.items()}
 
 
 def animated(*values: Any) -> bool:

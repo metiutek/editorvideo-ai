@@ -20,8 +20,18 @@ import Scopes from './Scopes.jsx'
 import Copertina from './Copertina.jsx'
 import Colore from './Colore.jsx'
 import ElencoMarker from './Marker.jsx'
-import { PAGINE, SCHEDE, nomeScheda, pagina } from './pagine.js'
+import { PAGINE, SCHEDE, nomeScheda, pagina, paginaDi } from './pagine.js'
+import { CHIAVI } from './Chiave.jsx'
 import { areaSuClip, inQuadro, misure } from './tela.js'
+import { ColoriVideo } from './SceltaColore.jsx'
+import { coloriUsati } from './colori.js'
+import { eSegno, segniPerClip } from './segni.js'
+import { pezzoPronto } from './monitor.js'
+import { inProva } from './prova.js'
+import { destinazione, transizione } from './Transizioni.jsx'
+import { segnaTempo } from './orologio.js'
+import { dopoDi } from './nodi.js'
+import Nodi from './Nodi.jsx'
 import SourceMonitor from './SourceMonitor.jsx'
 import Timeline, { ZOOM } from './Timeline.jsx'
 import { GuidaTasti, MenuContestuale, NotaMarker } from './Guida.jsx'
@@ -29,6 +39,13 @@ import { comandoDi, daDividere, leggiAppunti, scriviAppunti, sottoTestina, staSc
 import { caricaTrascinati, importaPercorsi } from './caricamento.js'
 import { leggiTrascinati, useFineTrascinamento } from './trascina.js'
 import { allClips, clamp, conRitocco, findClip, fmt, natura, timecode } from './util.js'
+
+/** Una regolazione che cambia l'immagine: quelle dell'audio si sentono, non si guardano. */
+const IMMAGINE = new Set(['set_transform', 'set_text', 'set_clip', 'set_fades', 'update_effect', 'set_particles'])
+const siVede = (op, args, project) => IMMAGINE.has(op) && !(op === 'update_effect'
+  && AUDIO.has(((args.clip_id ? findClip(project, args.clip_id) : project?.master)?.effects || [])[args.index]?.type))
+const AUDIO = new Set(['eq3', 'compressor', 'multiband', 'saturation', 'width', 'limiter', 'adenoise', 'highpass', 'lowpass', 'echo',
+  'reverb', 'pitch', 'gate', 'censor', 'deesser', 'eqparam', 'vst', 'dynnorm'])
 
 const round3 = (v) => Math.round(v * 1000) / 1000
 
@@ -42,7 +59,8 @@ const MEDIA_EXT = /\.(mp4|mov|mkv|avi|webm|m4v|mpe?g|wmv|flv|ts|mp3|wav|aac|m4a|
 // entro i limiti di adesso: una misura salvata da una versione precedente puo'
 // essere fuori scala e mandare i comandi fuori dalla loro riga.
 const LIMITS = { bin: [190, 520], inspector: [240, 600], timeline: [120, 1400], trackH: [44, 140],
-  inspector_colore: [300, 760], timeline_colore: [120, 1400], inspector_audio: [260, 900], timeline_audio: [120, 1400] }
+  inspector_colore: [300, 760], timeline_colore: [120, 1400], inspector_audio: [260, 900], timeline_audio: [120, 1400],
+  inspector_effetti: [260, 600], timeline_effetti: [160, 1400] }
 
 const loadSizes = () => {
   let saved = {}
@@ -94,15 +112,16 @@ export default function App() {
   const [aggancio, setAggancio] = useState(() => leggiScelta('vedit.aggancio') !== 'no')
   const comandiTimeline = useRef({})
   const comandiSorgente = useRef(null)
+  const comandiNodi = useRef(null)
+  // pagina Effects: il nodo scelto {tipo, clip, indice} e quello che il monitor sta mostrando {nodo, label}
+  const [nodoScelto, setNodoScelto] = useState(null)
+  const [vista, setVista] = useState(null)
+  // una chiave da regolare: {modo: 'prende' (contagocce) | 'maschera', clip, indice}
+  const [chiave, setChiave] = useState(null)
+  const [suNodi, setSuNodi] = useState(() => leggiScelta('vedit.nodi') !== 'no')
   // effetto sotto il mouse nel catalogo: il monitor lo mostra applicato senza
   // che il progetto cambi, cosi' si sceglie guardando invece di provare e annullare
   const [provaFx, setProvaFx] = useState(null)
-  // diretta: compone il browser, si parte subito ma alcuni effetti non si
-  // vedono. fedele: lo renderizza ffmpeg, esatto ma si aspetta.
-  const [diretta, setDiretta] = useState(
-    () => {
-      try { return localStorage.getItem('vedit.diretta') !== 'no' } catch { return true }
-    })
   const [playhead, setPlayhead] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [pxPerSec, setPxPerSec] = useState(70)
@@ -126,7 +145,7 @@ export default function App() {
   pagRef.current = pag
   const [schede, setSchede] = useState(() => {
     const t = leggiScelta('vedit.destra')
-    return { edit: { destra: ['props', 'scope', 'mixer', 'cover'].includes(t) ? t : 'chat' } }
+    return { edit: { destra: PAGINE[0].destra.includes(t) ? t : undefined } }
   })
   const rightTab = schede[pag]?.destra || pg.destra[0]
   const leftTab = schede[pag]?.sinistra || pg.sinistra[0]
@@ -135,10 +154,10 @@ export default function App() {
     setPagState(id)
     scriviScelta('vedit.pagina', id)
   }, [])
-  /** Apre una scheda; se questa pagina non ce l'ha si passa a Edit, che le ha tutte. */
+  /** Apre una scheda; se questa pagina non ce l'ha si va a quella che la mostra. */
   const apriScheda = useCallback((lato, t) => {
-    if (!pagina(pagRef.current)[lato].includes(t)) setPag('edit')
-    const id = pagRef.current
+    const id = paginaDi(pagRef.current, lato, t)
+    if (id !== pagRef.current) setPag(id)
     setSchede((s) => ({ ...s, [id]: { ...s[id], [lato]: t } }))
     if (id === 'edit' && lato === 'destra') scriviScelta('vedit.destra', t)
   }, [setPag])
@@ -155,13 +174,30 @@ export default function App() {
   // riferimenti per l'assistente: punti del video di cui si sta parlando
   const [refs, setRefs] = useState([])
   const [pickArea, setPickArea] = useState(false)
+  const [indica, setIndica] = useState(false)     // si stanno mettendo segni sul video per l'assistente
+  const [chiede, setChiede] = useState(false)     // la domanda sull'elemento scelto e' aperta sul monitor
+  // i segni non ancora mandati tornano riaprendo la pagina; ogni progetto ha i suoi
+  const refsDi = useRef(null)
+  useEffect(() => {
+    if (!path) return
+    refsDi.current = path
+    let salvati = []
+    try { const s = JSON.parse(localStorage.getItem('vedit.segni')); if (s?.path === path) salvati = s.refs } catch { /* niente segni */ }
+    setRefs(salvati); setIndica(false)
+  }, [path])
+  useEffect(() => {
+    if (!path || refsDi.current !== path) return
+    scriviScelta('vedit.segni', JSON.stringify({ path, refs: refs.filter(eSegno) }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refs])
+  useEffect(() => { setChiede(false) }, [selected])
   const [llmSt, setLlmSt] = useState(null)
   // domanda dell'assistente in attesa di risposta: arriva dal server e si
   // risponde nella chat, chiunque l'abbia fatta (chat, Claude Code, un agente MCP)
   const [domanda, setDomanda] = useState(null)
   const [sizes, setSizes] = useState(() => ({
     bin: 300, inspector: 330, timeline: 320, trackH: 64,
-    inspector_colore: 460, timeline_colore: 250, inspector_audio: 420, timeline_audio: 420, ...loadSizes(),
+    inspector_colore: 460, timeline_colore: 250, inspector_audio: 420, timeline_audio: 420, inspector_effetti: 340, timeline_effetti: 330, ...loadSizes(),
   }))
   const kDestra = pg.misure ? `inspector_${pg.misure}` : 'inspector'
   const kTimeline = pg.misure ? `timeline_${pg.misure}` : 'timeline'
@@ -247,6 +283,7 @@ export default function App() {
         connesso = true
       }
       if (ev.type === 'render') setJob(ev.job)
+      if (ev.type === 'monitor') pezzoPronto(ev.chiave)
       if (ev.type === 'domande') { setDomanda({ id: ev.id, domande: ev.domande }); setRightTab('chat') }
       if (ev.type === 'domande_chiuse') setDomanda((d) => (d && d.id === ev.id ? null : d))
       if (ev.type === 'proxies') {
@@ -293,9 +330,15 @@ export default function App() {
   }, [])
 
   // ---- operazioni ----------------------------------------------------------
+  // regolazione che si sta trascinando: il monitor la mostra, il progetto cambia al rilascio
+  const [provaOp, setProvaOp] = useState(null)
+  const projectRef = useRef(project)
+  projectRef.current = project
   const run = useCallback(async (op, args) => {
+    if (inProva()) { if (siVede(op, args, projectRef.current)) setProvaOp({ op, args }); return null }
     const res = await api.op(op, args)
     applyState(res)
+    setProvaOp(null)
     return res.result
   }, [applyState])
 
@@ -304,8 +347,10 @@ export default function App() {
     const v = clamp(t, 0, Math.max(0, dur))
     playheadRef.current = v
     setPlayhead(v)
+    segnaTempo(v, fromPlayer && playing ? velocita : 0)
     if (!fromPlayer && playing) setPlaying(false)
-  }, [project?.duration, playing])
+  }, [project?.duration, playing, velocita])
+  useEffect(() => { if (!playing) segnaTempo(playheadRef.current) }, [playing])
 
   // la velocita' vale per la riproduzione in corso
   useEffect(() => { if (!playing) setVelocita(1) }, [playing])
@@ -333,42 +378,81 @@ export default function App() {
 
   // ---- libreria -------------------------------------------------------------
   const applyPreset = useCallback((presetId, clipId) =>
-    api.applyPreset(presetId, clipId).then(applyState).catch((e) => setError(e.message)),
-  [applyState])
+    api.applyPreset(presetId, clipId).then((r) => {
+      applyState(r)
+      flash(`Applied to ${clipId ? 'the clip' : 'the whole video'}`, 1800)
+    }).catch((e) => setError(e.message)),
+  [applyState, flash])
+
+  // il nodo segue la selezione: scelta un'altra clip altrove, quello di prima non vale piu'
+  const sullaPaginaNodi = !!pg.nodi && suNodi
+  const nodo = useMemo(() => {
+    if (!sullaPaginaNodi || !project) return null
+    const n = nodoScelto && (nodoScelto.clip ?? null) === selected ? nodoScelto : selected ? { tipo: 'sorgente', clip: selected } : null
+    if (n?.tipo !== 'effetto') return n
+    const lista = n.clip ? findClip(project, n.clip)?.effects : project.master.effects
+    return lista?.[n.indice] ? n : null
+  }, [sullaPaginaNodi, project, nodoScelto, selected])
+  const scegliNodo = useStabile((n) => { setNodoScelto(n); setSelected(n?.clip || null); if (n) setRightTab('props') })
+  useEffect(() => { if (!sullaPaginaNodi) setVista(null) }, [sullaPaginaNodi])
 
   /** Un effetto dal browser: sulla clip, o su tutto il video se non ce n'e' una scelta. */
-  const applyEffect = useCallback((effect, clipId) => {
+  const applyEffect = useStabile((effect, clipId, punto = null) => {
+    // una chiave su tutto il video non scopre niente: va sulla clip piu' in alto sotto la testina
+    if (!clipId && CHIAVI.includes(effect) && project) {
+      clipId = inQuadro(project, playheadRef.current).filter((v) => v.clip.type === 'media').pop()?.clip.id
+      if (!clipId) { setError('Move the playhead onto the clip with the background to remove'); return }
+      punto = null; setSelected(clipId)
+    }
     const spec = sys?.effects?.find((e) => e.name === effect)
     const clip = clipId && project ? findClip(project, clipId) : null
     if (spec && clip && !natura(clip, project)[spec.kind]) {
       setError(`${spec.label} works on ${spec.kind === 'audio' ? 'sound' : 'picture'}: ${clip.name || 'this clip'} has none`)
       return
     }
-    run('add_effect', { clip_id: clipId || null, effect })
-      .then(() => { setRightTab('props'); flash(`${spec?.label || effect} added to ${clip ? clip.name || 'the clip' : 'the whole video'}`, 1800) })
+    // coi nodi davanti un effetto va dopo quello scelto, non in fondo
+    const p = punto || (nodo && (nodo.clip ?? null) === (clipId || null) ? dopoDi(nodo) : null)
+    const quanti = (clip ? clip.effects : project?.master?.effects)?.length || 0
+    const indice = p?.indice ?? quanti
+    // una chiave entra gia' regolata sul fondale che si vede
+    const op = clip && CHIAVI.includes(effect) ? run('auto_key', { clip_id: clipId, effect, at: indice, t: playheadRef.current })
+      : run('add_effect', { clip_id: clipId || null, effect, ...(indice < quanti ? { index: indice } : {}) })
+    op.then((r) => {
+        if (sullaPaginaNodi && spec?.kind === 'video') scegliNodo({ tipo: 'effetto', clip: clipId || null, indice })
+        setRightTab('props'); flash(r?.note ? 'No green or blue screen found: use Pick and click the colour to remove'
+          : `${spec?.label || effect} added to ${clip ? clip.name || 'the clip' : 'the whole video'}`, r?.note ? 4000 : 1800) })
       .catch((e) => setError(e.message))
-  }, [sys, project, run, setRightTab, flash])
+  })
+
+  // vale finche' la clip e' quella scelta e l'effetto li' e' ancora una chiave
+  const chiaveViva = chiave && chiave.clip === selected && !playing
+    && CHIAVI.includes(findClip(project, chiave.clip)?.effects?.[chiave.indice]?.type) ? chiave : null
+  useEffect(() => { setChiave(null) }, [selected, pag])
+  const misuraChiave = (clip, indice, point) => run('auto_key', { clip_id: clip, index: indice, t: playheadRef.current, ...(point ? { point } : {}) })
+    .then(() => setChiave((c) => (c?.modo === 'prende' ? null : c))).catch((e) => setError(e.message))
+  /** Cio' che l'inspector offre accanto a una chiave: regolala tu, il colore e' questo, fammi vedere la maschera. */
+  const comandiChiave = (clip, indice) => {
+    const modo = chiaveViva?.clip === clip && chiaveViva.indice === indice ? chiaveViva.modo : null
+    const passa = (m) => { setPlaying(false); setChiave(modo === m ? null : { modo: m, clip, indice }) }
+    return { auto: () => misuraChiave(clip, indice), prende: modo === 'prende', maschera: modo === 'maschera',
+      prendi: () => passa('prende'), vedi: () => passa('maschera') }
+  }
+  const vistaChiave = !chiaveViva ? null : chiaveViva.modo === 'prende'
+    ? { nodo: `c:${chiaveViva.clip}:${chiaveViva.indice}`, label: 'before the key', muta: true }
+    : { nodo: `a:${chiaveViva.clip}:${chiaveViva.indice + 1}`, label: 'Matte', testo: 'Matte: white stays, black goes away' }
 
   /**
    * Una transizione ha bisogno di sovrapposizione: se la clip dopo e' attaccata
    * la si accosta (crossfade), altrimenti si scopre lo sfondo (set_transition).
    */
   const applyTransition = useCallback((type, duration, clipId) => {
-    const id = clipId ?? selected
-    if (!project || !id) { setError('Select a clip first'); return }
+    // senza una clip scelta vale quella che si sta guardando
+    const id = clipId ?? selected ?? inQuadro(project, playheadRef.current).filter((v) => v.clip.type === 'media').pop()?.clip.id
+    if (!project || !id) { setError('Move the playhead over a clip first'); return }
     const clip = findClip(project, id)
     if (!clip) return
-    const track = project.tracks.find((t) => t.clips.some((c) => c.id === id))
-    const next = track?.clips
-      .filter((c) => c.start >= clip.end - 1e-6 && c.id !== id)
-      .sort((a, b) => a.start - b.start)[0]
-    const dur = Math.min(duration, clip.duration)
-    if (next && Math.abs(next.start - clip.end) < 1e-3) {
-      run('crossfade', { clip_a: id, clip_b: next.id, duration: dur, type })
-        .catch((e) => setError(e.message))
-    } else {
-      run('set_transition', { clip_id: id, type, duration: dur }).catch((e) => setError(e.message))
-    }
+    transizione(run, clip, destinazione(project, clip), type, duration)
+      .catch((e) => setError(e.message))
   }, [project, selected, run])
 
   // ---- import ---------------------------------------------------------------
@@ -509,6 +593,7 @@ export default function App() {
    * menu e pulsante fanno la stessa cosa. Ritorna false se adesso non fa niente.
    */
   const esegui = (id) => {
+    if (comandiNodi.current?.(id)) return true
     const fallito = (e) => setError(e.message)
     const fps = project?.settings?.fps || 30
     const step = 1 / fps
@@ -659,21 +744,39 @@ export default function App() {
         flash(`Snapping ${aggancio ? 'off' : 'on'}`, 1200)
       },
 
+      indica: () => (durata ? mettiSegni(!indica) : false),
+      // l'elemento a schermo si chiede li' sopra; un audio, o una clip fuori vista, nella chat
+      chiedi: () => {
+        if (!selected) { flash('Select something first, then press A', 1800); return }
+        if (tab === 'program' && !indica && inQuadro(project, t).some((x) => x.clip.id === selected)) { setPlaying(false); setChiede(true) }
+        else aggiungiRif({ kind: 'clip', id: selected })
+      },
+
       annulla: () => run('undo').catch(fallito), ripeti: () => run('redo').catch(fallito),
       salva: () => run('save', {}).then(() => flash('Project saved')).catch(fallito),
       apri: () => setDialog('open'), importa: () => setDialog('import'),
       esporta: () => (durata ? setDialog('render') : flash('Nothing to export: the timeline is empty')),
       guida: () => setDialog('guida'),
+      ...Object.fromEntries(['nodo-aggiungi', 'nodo-vedi'].map((x) => [x, () => flash('Nodes are on the Effects page (Alt+2)', 1800)])),
       ...Object.fromEntries(PAGINE.map((x) => [`pagina-${x.id}`, () => setPag(x.id)])),
     }[id]
     return fn ? fn() !== false : false
   }
 
+  const colTab = useRef(false)
+  useEffect(() => {
+    const giu = () => { colTab.current = false }
+    window.addEventListener('pointerdown', giu, true)
+    return () => window.removeEventListener('pointerdown', giu, true)
+  }, [])
   const alTasto = useStabile((e) => {
     if (e.defaultPrevented || e.isComposing) return
     if (staScrivendo(e.target, e)) return
-    // un pulsante raggiunto con Tab si preme con lo spazio, come ovunque
-    if (e.key === ' ' && e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible')) return
+    if (e.key === 'Tab') colTab.current = true
+    // un pulsante raggiunto con Tab si preme con lo spazio, come ovunque; dopo un
+    // clic no: al primo tasto Chrome lo segna :focus-visible lo stesso, e lo
+    // spazio ripremeva il pulsante invece di far partire il video
+    if (e.key === ' ' && e.target.tagName === 'BUTTON' && colTab.current) return
     if (document.querySelector('.spazio, .overlay, .menu-voci')) return
     const id = comandoDi(e)
     if (!id) return
@@ -721,7 +824,10 @@ export default function App() {
         { testo: 'Cover it', icona: 'ferma', fn: su('mask_box'), ...niente },
         { testo: 'Grade only here', icona: 'grade', fn: su('grade', { window: 'ellipse' }), ...niente },
         null,
-        { testo: 'Ask the assistant about it', icona: 'assistente', fn: () => aggiungiRif({ kind: 'area', t: playheadRef.current, ...a }) },
+        { testo: 'Ask the assistant about it', icona: 'assistente', fn: () => {
+          const c = findClip(project, bersaglio), t = playheadRef.current
+          aggiungiRif({ kind: 'area', t, ...(c ? { id: c.id, dt: t - c.start } : {}), ...a })
+        } },
       ]
     }
     if (menu.marker) {
@@ -758,6 +864,8 @@ export default function App() {
       v('accendi', c.enabled === false ? 'Turn on' : 'Turn off', c.enabled === false ? 'occhio' : 'occhioNo'),
       { testo: 'Properties', icona: 'proprieta', fn: () => setRightTab('props') },
       { testo: 'Ask the assistant about it', icona: 'assistente', fn: () => aggiungiRif({ kind: 'clip', id: c.id }) },
+      ...(c.type !== 'adjust' && findClip({ tracks: project.tracks.filter((x) => x.kind === 'video') }, c.id)
+        ? [v('indica', 'Point at something in it', 'indica')] : []),
       null,
       v('elimina', 'Delete', 'cestino', { danger: true }), v('elimina-ripple', 'Delete and close the gap', 'cestino', { danger: true }),
     ]
@@ -837,10 +945,18 @@ export default function App() {
   const fermaImportazione = useStabile(() => fermaImport.current?.abort())
   const importaFile = useStabile(importFiles)
   const apriSorgente = useStabile((m) => { setPlaying(false); setSource(m); setTab('source') })
-  const aggiungiBlocco = useStabile((block, vars) => run('add_block', { block, vars, start: playheadRef.current })
+  const aggiungiBlocco = useStabile((block) => run('add_block', { block, start: playheadRef.current })
+    .then((c) => { setSelected(c.id); setRightTab('props'); flash('Added: change its text and colours in the inspector', 2400) })
     .catch((e) => setError(e.message)))
+  // uno stile di titolo: veste il titolo scelto, o ne mette uno nuovo alla testina
+  const mettiTitolo = useStabile((look) => {
+    const c = selected && findClip(project, selected)
+    const fatto = c?.type === 'text' ? run('set_text', { clip_id: c.id, look })
+      : run('add_text', { text: 'Your title', start: playheadRef.current, duration: 3, look }).then((n) => { setSelected(n.id); setRightTab('props') })
+    return fatto.catch((e) => setError(e.message))
+  })
   const aggiungiParticelle = useStabile((kind) => run('add_particles', { kind, start: playheadRef.current, duration: 5 })
-    .then((c) => setSelected(c.id)).catch((e) => setError(e.message)))
+    .then((c) => { setSelected(c.id); setRightTab('props') }).catch((e) => setError(e.message)))
   const particelleSuMisura = useStabile(() => setDialog('particelle'))
   const transizioneScelta = useStabile((type, dur) => applyTransition(type, dur))
   const vai = useStabile(seek)
@@ -850,11 +966,17 @@ export default function App() {
     setDomanda(null)
     if (d) api.rispondi(d.id, risposte).catch((e) => setError(e.message))
   })
-  const scegliArea = useStabile((v) => {
-    const next = typeof v === 'function' ? v(pickArea) : v
-    setPickArea(next)
-    if (next) { setTab('program'); setPlaying(false) }
+  const mettiSegni = useStabile((v) => {
+    setIndica(v)
+    if (v) { setTab('program'); setPlaying(false); setPickArea(false); setEvidenzia(false); setChiede(false) }
   })
+  const segniClip = useMemo(() => segniPerClip(refs), [refs])
+  const coloriVideo = useMemo(() => coloriUsati(project), [project])
+  const segniMonitor = { refs, setRefs, indica, setIndica: mettiSegni, chiede, setChiede,
+    onChiedi: (testo, r) => chiediAssistente(testo, [r]) }
+  /** Tutti i segni insieme, un turno solo: la richiesta sono le note. */
+  const inviaSegni = () => { chiediAssistente('', refs); setRefs([]); setIndica(false) }
+  const fineSegni = () => { setIndica(false); if (refs.length) setRightTab('chat') }
   const ciclo = useMemo(() => (inCiclo ? { a: tratto?.a ?? 0, b: tratto?.b ?? (project?.duration || 0) } : null),
     [inCiclo, tratto, project?.duration])
   const fps = project?.settings?.fps || 30
@@ -865,7 +987,6 @@ export default function App() {
   const areaDisegnata = (a) => {
     setEvidenzia(false); setPickArea(false)
     const { x, y, w, h, cx, cy } = a
-    if (!evidenzia) { aggiungiRif({ kind: 'area', t: playheadRef.current, x, y, w, h }); return }
     const viste = inQuadro(project, playheadRef.current).map((v) => v.clip)
     // si evidenzia cio' che e' ripreso: un titolo selezionato li' vicino non c'entra
     const riprese = viste.filter((v) => v.type === 'media')
@@ -875,7 +996,6 @@ export default function App() {
   const clipColore = pag !== 'colore' ? null
     : selectedClip && natura(selectedClip, project).video ? selectedClip
       : inQuadro(project, playhead).map((v) => v.clip).filter((c) => c.type === 'media').pop() || null
-  const cambiaDiretta = () => setDiretta((d) => { scriviScelta('vedit.diretta', d ? 'no' : 'si'); return !d })
 
   // la barra dei menu: ogni comando passa da ``esegui``, lo stesso dei tasti
   const barra = () => {
@@ -912,7 +1032,8 @@ export default function App() {
         c('ripple-testa', 'Trim start to playhead', conClip), c('ripple-coda', 'Trim end to playhead', conClip), null,
         c('collega', selectedClip?.link ? 'Unlink picture and sound' : 'Link picture and sound', conClip),
         c('accendi', selectedClip?.enabled === false ? 'Enable' : 'Disable', conClip),
-        c('transizione', 'Dissolve at the end', conClip),
+        c('transizione', 'Dissolve at the end', conClip), null,
+        c('chiedi', 'Ask the assistant about it', conClip), c('indica', 'Point out in the picture', { spento: !pieno }),
       ]],
       ['Insert', [
         c('titolo', 'Title'), c('regolazione', 'Adjustment layer'),
@@ -931,8 +1052,7 @@ export default function App() {
         scheda('mixer', 'Mixer'), scheda('cover', 'Cover'), null,
         c('zoom+', 'Zoom in'), c('zoom-', 'Zoom out'), c('adatta', 'Fit timeline', { spento: !pieno }),
         c('aggancio', 'Snapping', { attivo: aggancio }), null,
-        { testo: 'Live preview', attivo: diretta, fn: cambiaDiretta, aiuto: 'Off: every frame is rendered exactly as in the export' },
-        { testo: 'Loop playback', attivo: inCiclo, spento: !pieno || !diretta, fn: () => setInCiclo((x) => !x) },
+        { testo: 'Loop playback', attivo: inCiclo, spento: !pieno, fn: () => setInCiclo((x) => !x) },
         c('schermo', 'Full-screen monitor'), null,
         { testo: 'Build proxies', spento: !project || proxyPending, fn: costruisciProxy, aiuto: 'Low-resolution copies: much faster previews' },
       ]],
@@ -958,7 +1078,7 @@ export default function App() {
   }
   const divisibili = project ? daDividere(project, selezione, playhead).length : 0
 
-  return (
+  return (<ColoriVideo.Provider value={coloriVideo}>
     <div
       className={`app ${dropping ? 'dropping' : ''}`}
       onDragOver={(e) => {
@@ -1027,11 +1147,6 @@ Its memory and reference images reach the assistant in every video`}
                 <button onClick={() => setDialog('import')} title="Import music, voice, sound effects"><Icon name="piu" size={13} />Import</button>
               </div>
             )}
-            {pag === 'titoli' && project && (
-              <div className="barra-pannello azioni-pagina">
-                <button onClick={() => esegui('titolo')} title="A plain title at the playhead (T)"><Icon name="testo" size={13} />Plain text</button>
-              </div>
-            )}
             {leftTab === 'esporta' ? (project?.duration > 0 ? (
               <RenderDialog inPagina key={path} project={project} path={path} job={job} onStart={startRender} tratto={tratto} {...azioniExport} />
             ) : <div className="vuoto">Nothing to export: the timeline is empty.</div>
@@ -1047,8 +1162,8 @@ Its memory and reference images reach the assistant in every video`}
             ) : (
               <LibraryM library={sys?.library} blocks={sys?.blocchi} effects={sys?.effects} clip={selectedClip} setError={setError}
                 onEffect={applyEffect} onParticelle={aggiungiParticelle} onSuMisura={particelleSuMisura}
-                onProva={setProvaFx} onPreset={applyPreset} onBlock={aggiungiBlocco}
-                onTransition={transizioneScelta} cartelle={pg.cartelle || null} />
+                onProva={setProvaFx} onPreset={applyPreset} onBlock={aggiungiBlocco} onTitolo={mettiTitolo}
+                onTransition={transizioneScelta} cartelle={pg.cartelle || null} soloGruppi={pg.gruppi || null} />
             )}
           </div>
         </div>
@@ -1065,9 +1180,12 @@ Its memory and reference images reach the assistant in every video`}
             </button>
             <span className="spacer" />
             {tab === 'program' && project?.duration > 0 && (<>
+              <button className={indica ? 'on' : ''} aria-pressed={indica}
+                title="Point at things in the picture and write what the assistant should fix (P)"
+                onClick={() => mettiSegni(!indica)}><Icon name="indica" size={14} />Point out</button>
               <button className={evidenzia ? 'on' : ''} aria-pressed={evidenzia}
                 title="Draw a box around something in the picture, then outline, blur, light up or grade just that"
-                onClick={() => { const v = !evidenzia; setEvidenzia(v); setPickArea(v); if (v) setPlaying(false) }}>
+                onClick={() => { const v = !evidenzia; setEvidenzia(v); setPickArea(v); setIndica(false); if (v) setPlaying(false) }}>
                 <Icon name="riquadro" size={14} />Highlight</button>
               <select className="zoom-monitor" value={zoomMonitor} aria-label="monitor zoom"
                 title="Size of the picture: smaller to reach elements outside the frame"
@@ -1089,22 +1207,25 @@ Its memory and reference images reach the assistant in every video`}
               onClose={() => { setSource(null); setTab('program') }} />
           ) : (
             <Preview project={projectVisto} revision={revision} playhead={playhead} seek={seek}
-              ritocco={!!ritocco}
+              ritocco={!!ritocco} provaOp={provaOp}
               playing={playing} setPlaying={setPlaying} clip={selectedClip}
               run={run} setError={setError}
-              pickArea={pickArea}
+              pickArea={pickArea} segni={segniMonitor} onInviaSegni={inviaSegni} onFineSegni={fineSegni}
               setScelta={setSelected} onApri={() => setRightTab('props')} zoom={zoomMonitor}
               onArea={areaDisegnata}
               onCancelArea={() => { setPickArea(false); setEvidenzia(false) }}
-              prova={provaFx ? { ...provaFx, clip: selected } : null}
-              diretta={diretta} velocita={velocita} ciclo={ciclo} />
+              prova={provaFx ? { ...provaFx, clip: selected } : vistaChiave || vista}
+              onPunto={chiaveViva?.modo === 'prende' ? (p) => misuraChiave(chiaveViva.clip, chiaveViva.indice, p) : null}
+              onFinePunto={() => setChiave(null)}
+              livello={selectedClip?.type === 'adjust' ? selectedClip : nodo && !nodo.clip && project.master ? { id: null, effects: project.master.effects } : null}
+              velocita={velocita} ciclo={ciclo} />
           )}
 
           <div className="transport">
             <span className="time" title="Playhead">{timecode(playhead, fps)}</span>
             <div className="comandi-play">
-              <button className={`icon ${inCiclo ? 'on' : ''}`} aria-pressed={inCiclo} disabled={!project?.duration || !diretta}
-                title={diretta ? 'Loop the in/out range, or the whole video' : 'Looping works in live mode'}
+              <button className={`icon ${inCiclo ? 'on' : ''}`} aria-pressed={inCiclo} disabled={!project?.duration}
+                title="Loop the in/out range, or the whole video"
                 onClick={() => setInCiclo((c) => !c)}><Icon name="ciclo" size={15} /></button>
               <button className="icon" title="Go to start (Home)" disabled={!project}
                 onClick={() => esegui('inizio')}><Icon name="inizio" size={15} /></button>
@@ -1121,11 +1242,6 @@ Its memory and reference images reach the assistant in every video`}
             </div>
             <span className="transport-destra">
               {playing && velocita > 1 && <span className="hint">{velocita}x</span>}
-              <button className={`modo ${diretta ? 'on' : ''}`}
-                title={diretta
-                  ? 'Live: the browser composites it, no waiting. Some effects are not shown.'
-                  : 'Exact: rendered by ffmpeg, identical to the final file, but it needs preparing.'}
-                onClick={cambiaDiretta}>{diretta ? 'Live' : 'Exact'}</button>
               <span className="time durata" title="Duration">{timecode(project?.duration || 0, fps)}</span>
             </span>
           </div>
@@ -1134,6 +1250,21 @@ Its memory and reference images reach the assistant in every video`}
             onDrag={(dy, max) => setSizes((s) => ({ ...s, [kTimeline]: clamp(Math.min(max, s[kTimeline]) - dy, 120, max) }))} />
           <div className="zona-timeline" style={{ height: sizes[kTimeline] }}>
             <div className="barra-timeline">
+              {pg.nodi && project && (<>
+                <span className="segmento" role="group" aria-label="View">
+                  {[[true, 'Nodes'], [false, 'Timeline']].map(([x, nome]) => (
+                    <button key={nome} className={`chip ${suNodi === x ? 'on' : ''}`} aria-pressed={suNodi === x}
+                      onClick={() => { setSuNodi(x); scriviScelta('vedit.nodi', x ? 'si' : 'no') }}>{nome}</button>
+                  ))}
+                </span>
+                {suNodi && (<>
+                  <button className="ghost" title="Add a node after the selected one (Shift+Space)" onClick={() => esegui('nodo-aggiungi')}>
+                    <Icon name="piu" size={14} />Add node</button>
+                  <input type="range" className="nodi-tempo" min="0" max={project.duration || 0} step={1 / fps} value={Math.min(playhead, project.duration || 0)}
+                    aria-label="playhead" title="Move through the video" onChange={(e) => seek(+e.target.value)} />
+                </>)}
+                <span className="sep" />
+              </>)}
               <button className="icon" disabled={!project} title="Undo (Ctrl+Z)" onClick={() => esegui('annulla')}>
                 <Icon name="annulla" size={15} /></button>
               <button className="icon" disabled={!project} title="Redo (Ctrl+Y)" onClick={() => esegui('ripeti')}>
@@ -1163,12 +1294,12 @@ Its memory and reference images reach the assistant in every video`}
               )}
               {selezione.length > 1 && <span className="hint">{selezione.length} selected</span>}
               <span className="spacer" />
-              {pg.tracce && project && (
+              {pg.tracce && project && !sullaPaginaNodi && (
                 <button className={`ghost ${tutteTracce ? 'on' : ''}`} aria-pressed={tutteTracce}
                   title={`This page shows only the tracks with ${pg.tracce === 'audio' ? 'sound' : 'picture'}`}
                   onClick={() => setTutteTracce((x) => !x)}>All tracks</button>
               )}
-              <label className="ctl">
+              {!sullaPaginaNodi && (<><label className="ctl">
                 <span>Tracks</span>
                 {/* il minimo e' l'altezza sotto la quale i comandi della testata
                     non ci starebbero piu': due righe da 18px, spazi e margini */}
@@ -1185,15 +1316,20 @@ Its memory and reference images reach the assistant in every video`}
                   onChange={(e) => setPxPerSec(Math.exp(+e.target.value))} />
               </label>
               <button className="icon" disabled={!project?.duration} title="Fit the whole timeline (Shift+Z)"
-                onClick={() => esegui('adatta')}><Icon name="adatta" size={15} /></button>
+                onClick={() => esegui('adatta')}><Icon name="adatta" size={15} /></button></>)}
             </div>
-            <Timeline project={project} playhead={playhead} seek={seek} pxPerSec={pxPerSec}
+            {sullaPaginaNodi && project ? (
+              <Nodi project={project} effects={sys?.effects || VUOTO} playhead={playhead} playing={playing} revision={revision}
+                nodo={nodo || (selected ? null : nodoScelto)} setNodo={scegliNodo} vista={vista} setVista={setVista} run={run} setError={setError}
+                onEffetto={(e, punto) => applyEffect(e, punto?.clip ?? null, punto)} onPreset={applyPreset} onTransizione={applyTransition}
+                onProva={setProvaFx} comandi={comandiNodi} flash={flash} />
+            ) : <Timeline project={project} playhead={playhead} seek={seek} pxPerSec={pxPerSec}
               selected={selected} setSelected={setSelected} run={run} setError={setError}
               onPreset={applyPreset} onEffect={applyEffect} onTransition={applyTransition} trackH={sizes.trackH}
               ask={ask} playing={playing} selezione={selezione} setSelezione={setSelezione}
               setPxPerSec={setPxPerSec} aggancio={aggancio} tratto={tratto} comandi={comandiTimeline}
               onMenu={apriMenu} onMarker={setNotaMarker} tagliate={tagliate}
-              tracce={tutteTracce ? null : pg.tracce || null} />
+              tracce={tutteTracce ? null : pg.tracce || null} segni={segniClip} />}
           </div>
         </div>
 
@@ -1202,7 +1338,7 @@ Its memory and reference images reach the assistant in every video`}
           <div className="panel">
             <div className="tabs destra">
               {pg.destra.map((id) => (
-                <button key={id} className={rightTab === id ? 'on' : ''} title={SCHEDE[id][1]} onClick={() => setRightTab(id)}>{SCHEDE[id][0]}</button>
+                <button key={id} className={rightTab === id ? 'on' : ''} title={SCHEDE[id][1]} onClick={() => setRightTab(id)}><Icon name={{ props: 'proprieta', chat: 'assistente' }[id] || pg.icona} size={14} />{SCHEDE[id][0]}</button>
               ))}
             </div>
             {rightTab === 'colore' && (
@@ -1232,6 +1368,7 @@ Its memory and reference images reach the assistant in every video`}
                 transitions={sys?.transitions || []} clip={selectedClip}
                 playhead={playhead} run={run} setError={setError} setBusy={setBusy}
                 onProva={setProvaFx} onRitocco={setRitocco} sezioni={pg.sezioni || null}
+                blocks={sys?.blocchi} revision={revision} nodo={nodo} chiave={comandiChiave}
                 onRif={(id) => aggiungiRif({ kind: 'clip', id })} />
             )}
             {/* l'assistente resta montato anche dietro le altre schede: un turno
@@ -1241,7 +1378,7 @@ Its memory and reference images reach the assistant in every video`}
                 selected={selected} refs={refs} setRefs={setRefs} richiesta={richiestaChat}
                 stili={sys?.stili || VUOTO} domanda={domanda} nuovoProgetto={nuovi}
                 onStili={nuoviStili} onRisposta={rispostaDomanda}
-                pickArea={pickArea} setPickArea={scegliArea} />
+                indica={indica} setIndica={mettiSegni} />
           </div>
         </div>
       </div>
@@ -1374,7 +1511,7 @@ Its memory and reference images reach the assistant in every video`}
         </div>
       )}
     </div>
-  )
+  </ColoriVideo.Provider>)
 }
 
 /** Vero se la selezione e' tutta su tracce audio. */

@@ -1,31 +1,32 @@
 /**
  * Le pagine dell'editor, scelte dalla barra in basso: lo stesso progetto, ma
- * con davanti solo gli strumenti di quel lavoro. "Edit" ha tutto.
+ * con davanti solo gli strumenti di quel lavoro. Una scheda sta nella pagina a
+ * cui serve e basta: gli strumenti di misura su Color, il mixer su Audio, la
+ * copertina su Deliver. Tutte in fila su Edit non si capiva dove guardare.
  *
  *   sinistra   schede del pannello di sinistra
  *   cartelle   cartelle del browser degli effetti (null = tutte)
+ *   gruppi     di una cartella, solo questi gruppi e in quest'ordine
  *   destra     schede del pannello di destra; la prima e' quella che si apre
  *   sezioni    sezioni dell'inspector (null = tutte)
  *   tracce     'video' | 'audio' | null: quali corsie mostra la timeline
  *   misure     dove si ricordano larghezza a destra e altezza della timeline
  */
 export const PAGINE = [
-  { id: 'edit', nome: 'Edit', icona: 'taglia', aiuto: 'Everything: cut, arrange, all the tools',
-    sinistra: ['media', 'libreria', 'marker', 'web'], destra: ['chat', 'props', 'scope', 'mixer', 'cover'] },
-  { id: 'video', nome: 'Video', icona: 'video', aiuto: 'Picture only: effects, transitions, position, speed',
-    sinistra: ['libreria', 'media', 'marker'], media: 'video', cartelle: ['Video effects', 'Transitions', 'Generators'],
-    destra: ['props', 'chat'], sezioni: ['transform', 'compositing', 'fx-video', 'fades', 'speed', 'clip', 'format'], tracce: 'video' },
-  { id: 'titoli', nome: 'Titles', icona: 'testo', aiuto: 'Text, titles, graphics and particles',
-    sinistra: ['libreria', 'marker'], cartelle: ['Titles and graphics', 'Generators'],
-    destra: ['props', 'cover', 'chat'], sezioni: ['text', 'transform', 'compositing', 'fades', 'clip', 'html'], tracce: 'video' },
+  { id: 'edit', nome: 'Edit', icona: 'taglia', aiuto: 'Cut, arrange, titles, effects',
+    sinistra: ['media', 'libreria', 'marker', 'web'], destra: ['chat', 'props'] },
+  { id: 'effetti', nome: 'Effects', icona: 'nodi', aiuto: 'Compositing with nodes: chain, reorder and mask effects step by step',
+    sinistra: ['libreria'], cartelle: ['Effects', 'Transitions', 'Particles'],
+    gruppi: { Effects: ['Keying', 'Stylise', 'Blur and sharpen', 'Transform', 'Regions and callouts', 'Repair', 'Captions', 'Other'] },
+    destra: ['props', 'chat'], sezioni: ['text', 'fx-video', 'compositing', 'fades', 'html'], tracce: 'video', misure: 'effetti', nodi: true },
   { id: 'colore', nome: 'Color', icona: 'grade', aiuto: 'Grade: wheels, curves, scopes and looks',
-    sinistra: ['libreria', 'marker'], cartelle: ['Looks'],
+    sinistra: ['libreria'], cartelle: ['Looks', 'Effects'], gruppi: { Effects: ['Colour'] },
     destra: ['colore', 'scope', 'props', 'chat'], sezioni: ['fx-video', 'compositing'], tracce: 'video', misure: 'colore' },
   { id: 'audio', nome: 'Audio', icona: 'audio', aiuto: 'Sound only: mixer, voice, audio effects, loudness',
-    sinistra: ['libreria', 'media', 'marker'], media: 'audio', cartelle: ['Audio effects', 'Audio presets'],
+    sinistra: ['libreria', 'media'], media: 'audio', cartelle: ['Audio'],
     destra: ['mixer', 'props', 'chat'], sezioni: ['audio', 'fx-audio', 'clip', 'loudness', 'ducking'], tracce: 'audio', misure: 'audio' },
   { id: 'consegna', nome: 'Deliver', icona: 'esporta', aiuto: 'Export the file, make the cover, publish',
-    sinistra: ['esporta', 'marker'], destra: ['cover', 'chat'] },
+    sinistra: ['esporta'], destra: ['cover', 'chat'] },
 ]
 
 export const SCHEDE = {
@@ -42,11 +43,14 @@ export const SCHEDE = {
   cover: ['Cover', 'The thumbnail of the video, full size and as it looks in a feed'],
 }
 
+/** La pagina che ha una scheda: questa se ce l'ha, se no la prima che la mostra. */
+export const paginaDi = (id, lato, scheda) => (pagina(id)[lato].includes(scheda) ? id
+  : (PAGINE.find((p) => p[lato].includes(scheda)) || PAGINE[0]).id)
+
 export const pagina = (id) => PAGINE.find((p) => p.id === id) || PAGINE[0]
 
-/** Il nome della scheda in questa pagina: la libreria dei soli titoli non si chiama "Effects". */
-export const nomeScheda = (p, s) => (s === 'libreria' && p.id === 'titoli' ? 'Titles'
-  : s === 'libreria' && p.id === 'colore' ? 'Looks' : s === 'media' && p.id === 'audio' ? 'Sounds' : SCHEDE[s][0])
+/** Il nome della scheda in questa pagina: quella del colore non si chiama "Effects". */
+export const nomeScheda = (p, s) => (s === 'libreria' && p.id === 'colore' ? 'Colour' : s === 'media' && p.id === 'audio' ? 'Sounds' : SCHEDE[s][0])
 
 /** Le corsie da mostrare: sulla pagina audio restano le riprese che suonano. */
 export const corsie = (tracks, quali, media) => {

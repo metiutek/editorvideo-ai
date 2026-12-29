@@ -322,16 +322,16 @@ quando ti servono (vedi [Timeline e tracce](#4-timeline-e-tracce-in-basso)).
 ┌──────────────────────────────────────────────────────────────────────┐
 │ File Edit Clip Insert View Help      project        Publish [Export] │
 ├───────────────┬──────────────────────────────────┬───────────────────┤
-│ Media         │  Program / Source                │ Inspector         │
-│ Effects       │  ┌────────────────────────────┐  │ Assistant         │
-│ Markers, Web  │  │        monitor             │  │ Scopes            │
-│               │  └────────────────────────────┘  │ Mixer             │
-│  (tabs)       │  00:00:01:06   |< < ▶ > >|       │ Cover   (tabs)    │
+│ Media         │  Program / Source                │ Assistant         │
+│ Effects       │  ┌────────────────────────────┐  │ Inspector         │
+│ Markers, Web  │  │        monitor             │  │  Video · Audio    │
+│               │  └────────────────────────────┘  │  Effects · Timing │
+│  (tabs)       │  00:00:01:06   |< < ▶ > >|       │                   │
 │               ├──────────────────────────────────┤                   │
 │               │  tools · snapping · zoom         │                   │
 │               │  timeline: V3 V2 V1 A1 …         │                   │
 ├───────────────┴──────────────────────────────────┴───────────────────┤
-│        Edit  ·  Video  ·  Titles  ·  Color  ·  Audio  ·  Deliver     │
+│            Edit  ·  Effects  ·  Color  ·  Audio  ·  Deliver          │
 ├──────────────────────────────────────────────────────────────────────┤
 │ 1920 × 1080 (16:9) · 30 fps · 48 kHz · clips and tracks              │
 └──────────────────────────────────────────────────────────────────────┘
@@ -340,9 +340,9 @@ quando ti servono (vedi [Timeline e tracce](#4-timeline-e-tracce-in-basso)).
 Ogni comando sta nella **barra dei menu**, con la scorciatoia accanto. Le zone si ridimensionano trascinando i divisori tra loro; le misure restano salvate.
 
 **Pagine.** La barra in fondo cambia pagina, ognuna con solo ciò che serve a quel lavoro: *Edit*
-(tutto), *Video* (effetti d'immagine, transizioni, posizione, velocità), *Titles* (testi e grafiche),
+(tutto: taglio, immagine, titoli), *Effects* (effetti speciali, come grafo a nodi),
 *Color* (ruote, curve, scope e look, per la clip sotto la testina), *Audio* (mixer, effetti audio, voce,
-solo le tracce che suonano) e *Deliver* (export e copertina). `Alt+1` … `Alt+6`, o il menu View. Ogni
+solo le tracce che suonano) e *Deliver* (export e copertina). `Alt+1` … `Alt+5`, o il menu View. Ogni
 pagina ricorda le sue schede; **All tracks** sopra la timeline riporta le tracce nascoste.
 
 ### 1. Media (pannello sinistro, scheda *media*)
@@ -359,38 +359,51 @@ pagina ricorda le sue schede; **All tracks** sopra la timeline riporta le tracce
 
 ### 2. Effetti (pannello sinistro, scheda *Effects*)
 
-Un albero solo, con la ricerca, di tutto ciò che si può applicare.
+Tutto ciò che si può applicare, con **l'immagine del risultato vero**: una cartella alla volta, e una
+ricerca che le attraversa tutte.
 
 | Cartella | Contenuto |
 |---|---|
-| **Video effects** | gli effetti divisi per lavoro: colore, sfocatura e nitidezza, riparazione, chiave, stile… |
+| **Effects** | gli effetti divisi per lavoro: colore, sfocatura e nitidezza, riparazione, chiave, stile… |
 | **Looks** | catene già tarate: colore (cinema teal & orange, bianco e nero…), stilizzati, ritocco |
 | **Transitions** | dissolvenza, iris, tendina e scorrimento nelle quattro direzioni |
-| **Titles and graphics** | i blocchi animati, coi loro campi da compilare |
-| **Generators** | particelle, anche le tue |
-| **Audio effects**, **Audio presets** | effetti audio e catene per voce e musica |
+| **Titles** | i blocchi animati, coi loro campi da compilare |
+| **Particles** | neve, scintille, coriandoli… anche le tue |
+| **Audio** | effetti audio e catene per voce e musica |
 
-- **Passa sopra** un effetto video per vederlo sul monitor; **clic** per leggere cosa fa;
-  **doppio clic** o **Apply** per applicarlo; oppure **trascinalo sopra una clip**.
+- **Passa sopra** un effetto video per vederlo sul monitor; **un clic lo applica**; oppure
+  **trascinalo sopra una clip**. I campi di una grafica si riempiono dopo, nell'inspector.
 - Senza clip selezionata effetti video e look vanno sul **master**, cioè su tutto il video. In
   fondo al pannello c'è sempre scritto dove finirà.
 - Un look è solo una catena di effetti: si annulla con **un solo** Ctrl+Z e resta tutto
   regolabile dall'inspector.
 
+La pagina *Effects* mostra il fotogramma sotto la testina come **nodi**: sorgenti, effetti, posizione,
+fusioni e uscita, ognuno con la sua immagine vera. Si aggiunge un effetto sul filo, si trascina un nodo per
+cambiare l'ordine o passarlo a un'altra clip, `V` manda sul monitor ciò che ne esce. Ogni effetto video
+ha un **mix** e una **maschera** (ellisse o riquadro, sfumata, animabile) da piazzare sul monitor. È un'altra
+vista delle stesse clip e degli stessi effetti: la timeline è a un pulsante, e non ci sono spazio 3D né
+collegamenti liberi.
+
 ### 3. Monitor e anteprima (centro)
 
 Due schede: **programma** (la timeline) e **sorgente** (un media da solo).
 
-- Da fermo l'anteprima è il fotogramma **renderizzato da ffmpeg**, quindi identico al
-  risultato finale, effetti compresi.
-- **▶** riproduce segmenti da 12s preparando il successivo in sottofondo. Il primo segmento
-  va atteso; *View → Build proxies* rende tutto molto più rapido.
+- Ciò che si vede è **renderizzato da ffmpeg** con lo stesso grafo dell'export, da fermo e in
+  riproduzione.
+- La timeline si prepara in sottofondo a pezzi di due secondi, dalla testina in poi: la riga verde sul
+  righello dice cosa è pronto, e una modifica rifà solo i pezzi che tocca. Un pezzo si guarda mentre si
+  sta ancora renderizzando, quindi il play non ne aspetta la fine. Le grafiche HTML in cima le disegna
+  il browser dal vivo, con lo stesso motore che le fotografa nell'export. I cursori mostrano l'effetto
+  mentre si trascinano. *View → Build proxies* rende tutto molto più rapido.
 - **Tutto ciò che si vede si prende**: clic su un titolo, una grafica, un'immagine o una ripresa per
   selezionarla, trascina per spostarla, gli angoli per ridimensionarla, il pomello in alto per ruotarla;
   doppio clic su un titolo per riscriverlo lì. `Shift` tiene dritto, `Ctrl` ignora le guide, `Alt`
   prende quello dietro.
 - **Highlight**: disegna un riquadro su qualcosa *dentro* la ripresa e scegli contorno, riflettore,
   sfocatura, mosaico, copertura o colore solo lì.
+- **Point out** segna punti o zone per l'assistente; **Ask** fa partire la richiesta dall'elemento
+  selezionato.
 - Nel monitor *sorgente*: `[` e `]` segnano attacco e stacco, poi **inserisci** mette solo
   quel pezzo alla testina — o lo trascini sulla traccia che vuoi.
 
@@ -548,7 +561,7 @@ Con `?` nell'editor si apre l'elenco completo, con la ricerca. Su Mac `Ctrl` è 
 | `T` / `Shift+D` | titolo alla testina / dissolvenza |
 | `I` `O` / `Alt+X` | segna attacco e stacco / li toglie; `Shift+Canc` senza selezione toglie il tratto |
 | `M` / `Shift+M` | marker alla testina (di nuovo lì sopra: la sua nota) / marker successivo |
-| `Alt+1` … `Alt+6` | pagine: Edit, Video, Titles, Color, Audio, Deliver |
+| `Alt+1` … `Alt+5` | pagine: Edit, Effects, Color, Audio, Deliver |
 | `+` `-` / `Shift+Z` | zoom della timeline / tutto a vista |
 | `N` | aggancio acceso / spento |
 | `Ctrl+Z` / `Ctrl+Y` | annulla / ripeti |
@@ -661,8 +674,14 @@ vettorscopio, istogramma logaritmico — misurati sugli originali, non sui proxy
 per l'agente). Ogni strumento colore ha un test che lo renderizza e controlla in che direzione si
 spostano i pixel.
 
+**Chiave** — *Chroma key*, *Colour key (RGB)* per qualunque tinta piatta e *Luma key* per i fondi neri o
+bianchi. Appena messa misura il fondale e si regola da sola; **Auto** rimisura, **Pick** prende il colore da
+un clic sul monitor, **Matte** mostra in bianco ciò che resta. Il bordo si rifinisce con pulizia di neri e
+bianchi, restringi, ammorbidisci e via il riflesso. Per l'agente `auto_key`. Un colore per chiave: un
+fondale illuminato male può volerne due, in fila.
+
 **Composizione** — posizione, scala, rotazione, opacità per clip, tutte animabili con keyframe
-ed easing; PiP, overlay grafici, testi con box/bordo/ombra, chroma key, ritaglio, specchio,
+ed easing; PiP, overlay grafici, testi con box/bordo/ombra, ritaglio, specchio,
 pixelate, vignettatura, grana, glow, stabilizzazione, e **modalità di fusione** per clip
 (screen, add, multiply, overlay, soft/hard light, darken, lighten, difference, exclusion,
 dodge, burn).
@@ -672,7 +691,7 @@ tinta, selezione di un colore, finestra ellittica o rettangolare che può seguir
 ingresso per i log delle camere (S-Log3, V-Log, LogC3, Canon Log 3, F-Log2, N-Log, Apple Log). Un
 **livello di regolazione** (Shift+T, `add_adjustment`) corregge tutto ciò che ha sotto. Il render
 passa a **10 bit** quando il girato o la correzione lo chiedono; HEVC, AV1 e ProRes li tengono nel
-file. Restano a 8 bit i movimenti con scala animata, `color` e `vignette`. Niente grafo a nodi,
+file. Restano a 8 bit i movimenti con scala animata, `color` e `vignette`. Niente
 uscita HDR, tracciamento planare o di camera 3D.
 
 **Effetti speciali** — glitch a raffiche (ripetibile: stesso seed, stessi fotogrammi colpiti),
@@ -1018,9 +1037,9 @@ Note tecniche che spiegano le scelte meno ovvie:
   legge (misura e data delle sorgenti, contenuto dei testi temporanei). Riesportare rifa' solo
   i pezzi che una modifica tocca, come il Render in Place di Resolve o le anteprime di
   Premiere: riesportare una timeline invariata costa pochi secondi. Tetto di 4 GB
-  (`VEDIT_CACHE_PEZZI_MB`, `0` la spegne), svuotata da `clear_cache`. I segmenti
+  (`VEDIT_CACHE_PEZZI_MB`, `0` la spegne), svuotata da `clear_cache`. I pezzi
   dell'anteprima fedele usano la stessa chiave per contenuto: una modifica altrove nella
-  timeline non butta via i segmenti gia' pronti.
+  timeline non butta via i pezzi gia' pronti.
 - **Grafiche HTML a blocchi**: una clip html si fotografa a blocchi di 4 s allineati al suo
   tempo, ognuno in cache per conto suo; qualunque tratto (un segmento d'anteprima, un
   fotogramma, un pezzo d'export) riusa i blocchi che tocca, letti in fila da un elenco

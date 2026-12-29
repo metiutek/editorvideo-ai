@@ -92,7 +92,7 @@ where = ["backend"]
 # L'interfaccia compilata viaggia dentro il pacchetto: chi installa da PyPI non
 # ha Node per compilarla. La copia scripts/build_wheel.py da frontend/dist.
 [tool.setuptools.package-data]
-vedit = ["webui/**/*", "skills_incluse/**/*"]
+vedit = ["webui/**/*", "skills_incluse/**/*", "font_inclusi/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

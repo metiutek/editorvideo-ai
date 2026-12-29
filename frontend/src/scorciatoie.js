@@ -77,11 +77,16 @@ export const COMANDI = [
   { id: 'aggancio', gruppo: 'View', tasti: ['N'], cosa: 'snapping on / off (Alt while dragging: off)' },
 
   { id: 'pagina-edit', gruppo: 'Pages', tasti: ['Alt+1'], cosa: 'Edit: everything' },
-  { id: 'pagina-video', gruppo: 'Pages', tasti: ['Alt+2'], cosa: 'Video' },
-  { id: 'pagina-titoli', gruppo: 'Pages', tasti: ['Alt+3'], cosa: 'Titles' },
-  { id: 'pagina-colore', gruppo: 'Pages', tasti: ['Alt+4'], cosa: 'Color' },
-  { id: 'pagina-audio', gruppo: 'Pages', tasti: ['Alt+5'], cosa: 'Audio' },
-  { id: 'pagina-consegna', gruppo: 'Pages', tasti: ['Alt+6'], cosa: 'Deliver' },
+  { id: 'pagina-effetti', gruppo: 'Pages', tasti: ['Alt+2'], cosa: 'Effects' },
+  { id: 'pagina-colore', gruppo: 'Pages', tasti: ['Alt+3'], cosa: 'Color' },
+  { id: 'pagina-audio', gruppo: 'Pages', tasti: ['Alt+4'], cosa: 'Audio' },
+  { id: 'pagina-consegna', gruppo: 'Pages', tasti: ['Alt+5'], cosa: 'Deliver' },
+
+  { id: 'nodo-aggiungi', gruppo: 'Nodes (Effects page)', tasti: ['Shift+Space'], cosa: 'add a node after the selected one' },
+  { id: 'nodo-vedi', gruppo: 'Nodes (Effects page)', tasti: ['V'], cosa: 'show the selected step on the monitor / the final picture' },
+
+  { id: 'chiedi', gruppo: 'Assistant', tasti: ['A'], cosa: 'ask about the selected element, right on the picture' },
+  { id: 'indica', gruppo: 'Assistant', tasti: ['P'], cosa: 'point at spots in the picture and write what to fix' },
 
   { id: 'annulla', gruppo: 'Project', tasti: ['Ctrl+Z'], cosa: 'undo' },
   { id: 'ripeti', gruppo: 'Project', tasti: ['Ctrl+Y', 'Ctrl+Shift+Z'], cosa: 'redo' },
@@ -102,6 +107,9 @@ export const GESTI = [
   ['Drag an edge', 'trim (Shift: ripple, Ctrl: roll)'],
   ['Drag a clip', 'move (Ctrl: slip, Shift: slide, Esc: cancel)'],
   ['Drag a marker', 'move it in time'],
+  ['Click an effect, look, title', 'apply it right away (hover: preview)'],
+  ['Nodes: drag a node onto a wire', 'change its place in the chain, or move it to another layer'],
+  ['Nodes: drag the background, Ctrl + wheel', 'move around, zoom'],
   ['On the monitor: click', 'select what is under the pointer (Alt: the one behind)'],
   ['On the monitor: drag', 'move it (Shift: straight, Ctrl: no snapping)'],
   ['On the monitor: corners, top knob', 'resize, rotate (Shift: steps of 15°)'],

@@ -1,4 +1,5 @@
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { segui, trattiPronti } from './monitor.js'
 import Icon from './Icons.jsx'
 import useMediaAssets from './mediaAssets.js'
 import { corsie } from './pagine.js'
@@ -12,12 +13,13 @@ const MORTI_PX = 3       // sotto questo scarto un clic resta un clic
 export const ZOOM = [0.5, 600]   // pixel per secondo, minimo e massimo
 
 const NESSUNA = []
+const NIENTE = {}
 
 export default function Timeline({
   project, playhead, seek, pxPerSec, selected, setSelected, run, setError,
   onPreset, onEffect, onTransition, trackH = 72, ask, playing = false,
   selezione = [], setSelezione, setPxPerSec, aggancio = true, tratto = null,
-  onMenu, onMarker, comandi, tagliate = NESSUNA, tracce = null,
+  onMenu, onMarker, comandi, tagliate = NESSUNA, tracce = null, segni = NIENTE,
 }) {
   const scrollRef = useRef(null)
   const scrubbing = useRef(false)   // testina trascinata a mano: niente inseguimento
@@ -28,6 +30,10 @@ export default function Timeline({
   // letti dai gesti in corso: fra le dipendenze li farebbero ripartire
   const playheadRef = useRef(playhead)
   playheadRef.current = playhead
+  // seek cambia a ogni avvio e pausa: le clip in memo ne ricevono uno fisso
+  const seekRef = useRef(seek)
+  seekRef.current = seek
+  const vaiA = useCallback((t) => seekRef.current(t), [])
   const projectRef = useRef(project)
   projectRef.current = project
   const gesto = useRef(0)      // numero del trascinamento: due di fila sulla stessa clip sono due gesti
@@ -544,6 +550,7 @@ export default function Timeline({
 
   const corpo = useMemo(() => {
     if (!project) return null
+    const entrate = new Set(project.tracks.flatMap(t => t.clips.map(c => c.crossfade_to)).filter(Boolean))
     return (
       <>
           {lanes.map((track) => {
@@ -638,7 +645,9 @@ export default function Timeline({
                       })
                     }}><Icon name="cestino" size={13} /></button>
                 </div>
-                <Volume valore={track.volume} onCambia={(volume) => set({ volume })} />
+                {/* una traccia di soli titoli non ha un volume da regolare */}
+                {(track.kind === 'audio' || track.clips.some((c) => c.media && (project.media || []).find((m) => m.id === c.media)?.audio))
+                  && <Volume valore={track.volume} onCambia={(volume) => set({ volume })} />}
               </div>
 
               <div
@@ -689,12 +698,14 @@ export default function Timeline({
                   const media = mediaById[clip.media]
                   return (
                     <ClipVista key={clip.id} clip={clip} trackId={track.id} kind={track.kind}
+                      run={run} setError={setError} incrocio={entrate.has(clip.id)}
                       locked={track.locked} media={media} start={start} dur={dur} inPoint={inPoint} modo={modo}
                       pxPerSec={pxPerSec} strip={assets.strip(media)} peaks={assets.peaks(media)}
                       sel={selezione.includes(clip.id)} tagliata={tagliate.includes(clip.id)}
                       gemella={!!clip.link && clip.link === linkSel && !selezione.includes(clip.id)}
                       startDrag={startDrag} onMenu={onMenu} setSelected={setSelected}
-                      onPreset={onPreset} onEffect={onEffect} onTransition={onTransition} />
+                      onPreset={onPreset} onEffect={onEffect} onTransition={onTransition}
+                      segni={segni[clip.id]} seek={vaiA} />
                   )
                 })}
 
@@ -753,7 +764,7 @@ export default function Timeline({
     )
   }, [project, lanes, drag, assets, selezione, tagliate, legamiSel, linkSel, setSelected, pxPerSec, trackH,
       renaming, mediaById, run, setError, onPreset, onEffect, onTransition, ask, giunzione, giunzioni,
-      shiftTrack, soloOn, startDrag, startRiquadro, timeAt, onMenu, vista])
+      shiftTrack, soloOn, startDrag, startRiquadro, timeAt, onMenu, vista, segni, vaiA])
 
   if (!project) return <div className="timeline" />
 
@@ -764,6 +775,7 @@ export default function Timeline({
           <div className="ruler" style={{ width, '--passo': `${(step * pxPerSec) / 5}px` }} onPointerDown={scrub}>
             {/* copre le tacche che scorrerebbero sotto la colonna dei nomi */}
             <div className="corner" />
+            <TrattiPronti pxPerSec={pxPerSec} />
             {ticks.map((t) => (
               <div key={t} className="tick" style={{ left: HEAD + t * pxPerSec }}>
                 <span>{timecode(t, fps)}</span>
@@ -816,8 +828,9 @@ export default function Timeline({
  * riproduzione, si ridisegna quella che cambia e non le altre centinaia.
  */
 const ClipVista = memo(function ClipVista({
+  run, setError, incrocio,
   clip, trackId, kind, locked, media, start, dur, inPoint, modo, pxPerSec, strip, peaks,
-  sel, tagliata, gemella, startDrag, onMenu, setSelected, onPreset, onEffect, onTransition,
+  sel, tagliata, gemella, startDrag, onMenu, setSelected, onPreset, onEffect, onTransition, segni, seek,
 }) {
   const prendi = (tipo) => (e) => startDrag(e, { ...clip, trackId, kind, locked }, tipo)
   return (
@@ -879,12 +892,11 @@ const ClipVista = memo(function ClipVista({
         {dur.toFixed(2)}s
       </div>
 
-      {clip.fade_in > 0 && (
-        <div className="fade" style={{ left: 0, width: clip.fade_in * pxPerSec }} />
-      )}
-      {clip.fade_out > 0 && (
-        <div className="fade out" style={{ right: 0, width: clip.fade_out * pxPerSec }} />
-      )}
+      {clip.type !== 'adjust' && ['fade_in', 'fade_out'].map(lato => (
+        <BordoFade key={lato} lato={lato} clip={clip} audio={kind === 'audio'} dur={dur}
+          px={pxPerSec} run={run} setError={setError}
+          bloccato={locked || (lato === 'fade_in' ? incrocio : !!(clip.crossfade_to || clip.transition))} />
+      ))}
       {clip.transition?.duration > 0 && (
         <div className="trans" style={{ width: clip.transition.duration * pxPerSec }}
           title={`Transition ${clip.transition.type}`}>
@@ -892,11 +904,75 @@ const ClipVista = memo(function ClipVista({
         </div>
       )}
 
+      {segni?.map((s) => (
+        <button key={s.n} type="button" className="clip-segno" style={{ left: Math.min(dur, s.dt) * pxPerSec }}
+          title={s.nota || `Spot ${s.n}`} aria-label={`spot ${s.n}`} onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); seek(clip.start + s.dt) }}>{s.n}</button>
+      ))}
+
       <div className="handle r" title="Drag: trim · Shift: ripple · Ctrl: roll with the clip after"
         onPointerDown={prendi('trim-r')} />
     </div>
   )
 })
+
+// Solo la maniglia in alto intercetta il gesto. Il resto del bordo continua a tagliare.
+function BordoFade({ lato, clip, audio, dur, px, run, setError, bloccato }) {
+  const uscita = lato === 'fade_out'
+  const base = (audio ? clip.audio : clip)?.[lato] || 0
+  const [bozza, setBozza] = useState(null)
+  const gesto = useRef(null)
+  const valore = bozza ?? base
+  const nome = uscita ? 'Fade out' : 'Fade in'
+  const salva = v => {
+    if (bloccato || v === base) return
+    run(audio ? 'set_audio' : 'set_fades', { clip_id: clip.id, [lato]: v })
+      .catch(e => setError(e.message))
+  }
+  const annulla = () => { gesto.current = null; setBozza(null) }
+  const muovi = e => {
+    const g = gesto.current
+    if (!g || g.id !== e.pointerId) return
+    const dx = (e.clientX - g.x) * (uscita ? -1 : 1)
+    if (g.v == null && Math.abs(dx) < MORTI_PX) return
+    g.v = round(clamp(base + dx / px, 0, dur))
+    setBozza(g.v)
+  }
+  const bordo = uscita ? 'right' : 'left'
+  return <>
+    {valore > 0 && <div className={uscita ? 'fade out' : 'fade'}
+      style={{ [bordo]: 0, width: valore * px }} />}
+    {!bloccato && dur * px >= 28 && <span className="fade-grip" style={{ [bordo]: 0 }}
+      role="slider" aria-label={nome} aria-valuemin={0} aria-valuemax={dur} aria-valuenow={valore}
+      aria-valuetext={valore + ' s'} tabIndex={0}
+      title={`${nome} · ${valore} s · Drag to adjust, double-click to reset`}
+      onPointerDown={e => {
+        e.stopPropagation()
+        if (e.button !== 0 || bloccato || gesto.current) return
+        e.preventDefault()
+        e.currentTarget.focus({ preventScroll: true })
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+        gesto.current = { x: e.clientX, id: e.pointerId }
+      }}
+      onPointerMove={muovi}
+      onPointerUp={e => {
+        if (gesto.current?.id !== e.pointerId) return
+        const v = gesto.current?.v
+        annulla()
+        if (v != null) salva(v)
+      }}
+      onLostPointerCapture={annulla} onPointerCancel={annulla} onBlur={annulla}
+      onDoubleClick={e => { e.stopPropagation(); salva(0) }}
+      onKeyDown={e => {
+        const passo = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]
+        if (!passo && !['Escape', 'Home', 'End'].includes(e.key)) return
+        e.preventDefault(); e.stopPropagation()
+        if (e.key === 'Escape') { annulla(); e.currentTarget.blur(); return }
+        salva(passo ? round(clamp(base + passo * 0.05, 0, dur)) : e.key === 'Home' ? 0 : dur)
+      }} />}
+    {bozza != null && <div className="fade-time" style={{ [bordo]: 2 }}>{valore.toFixed(2)} s</div>}
+  </>
+}
 
 /**
  * Volume della traccia. Il progetto cambia quando si lascia il cursore: mandare
@@ -965,3 +1041,12 @@ function Wave({ peaks, media, inPoint, span, className = 'wave' }) {
 const round = (v) => Math.round(v * 1000) / 1000
 /** Scarto con il segno davanti, in secondi: "+0.40s", "-1.20s". */
 const segnato = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}s`
+
+/** Sul righello, dove il video esatto e' gia' pronto da riprodurre. */
+function TrattiPronti({ pxPerSec }) {
+  const tratti = useSyncExternalStore(segui, trattiPronti)
+  return tratti.map(([a, b]) => (
+    <i key={a} className="tratto-pronto" style={{ left: HEAD + a * pxPerSec, width: (b - a) * pxPerSec }}
+      title="Rendered: plays exactly as in the export" />
+  ))
+}

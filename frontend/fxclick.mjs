@@ -40,8 +40,9 @@ function progettoDiProva() {
       master: { loudnorm: { enabled: false, target_lufs: -14, measured: false }, effects: [], volume: 1 },
       tracks: [
         { id: 'V1', kind: 'video', name: 'V1', hidden: false, muted: false, volume: 1, clips: [
-          clip('c1', 0, 3),            // sotto la testina (che parte da 0)
-          clip('c2', 3, 3),            // fuori
+          clip('c1', 0, 3, { crossfade_to: 'c2', transition: { type: 'iris', duration: 0.6 },
+            effects: [{ i: 0, type: 'color', enabled: true, params: { saturation: 1.5 } }] }),
+          clip('c2', 2.4, 3),
           clip('c3', 6, 3, { transform: { x: 0, y: 0, rotation: 0, opacity: 1, scale: { kf: [{ t: 0, v: 1 }, { t: 2, v: 1.2 }] } } }),
           clip('c4', 9, 3, { fit: 'none' }),
           { id: 'c5', type: 'text', name: 'Titolo', start: 12, end: 14, duration: 2,
@@ -58,14 +59,24 @@ function progettoDiProva() {
   }
 }
 
-const statePath = process.argv[2]
+const intero = process.argv[2] === '--catalog'
+const statePath = intero ? null : process.argv[2]
 const STATE = statePath ? JSON.parse(readFileSync(statePath, 'utf-8')) : progettoDiProva()
+if (intero) {
+  const { execFileSync } = await import('node:child_process')
+  STATE.effects = JSON.parse(execFileSync('python', ['-c', 'from vedit.effects import describe; import json; print(json.dumps(describe()))']))
+  STATE.project.tracks[0].clips[0].effects = STATE.effects.map(({ name }, i) => ({
+    i, type: name, enabled: true, params: name === 'color' ? { saturation: 1.5 } : {},
+  }))
+}
 
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
   url: 'http://localhost:8765/', pretendToBeVisual: true,
 })
 
 const errori = []
+// jsdom non dispone di una superficie da disegnare.
+dom.window.HTMLCanvasElement.prototype.getContext = () => null
 dom.virtualConsole.on('jsdomError', (e) => errori.push(String(e)))
 dom.window.addEventListener('error', (e) => errori.push(String(e.error || e.message)))
 
@@ -98,7 +109,9 @@ globalThis.localStorage = {
   getItem(k) { return this._d[k] ?? null }, setItem(k, v) { this._d[k] = String(v) },
 }
 const chiamate = []
-globalThis.fetch = async (url) => {
+const operazioni = []
+globalThis.fetch = async (url, opts) => {
+  if (String(url).includes('/api/op/')) operazioni.push([String(url).split('/').pop(), JSON.parse(opts.body)])
   chiamate.push(String(url))
   const path = String(url).split('?')[0]
   if (path.endsWith('/strip')) {
@@ -139,16 +152,50 @@ const W = dom.window
 // seleziona la prima clip e apre le proprieta'
 const clip = root.querySelector('.clip')
 clip.dispatchEvent(new W.PointerEvent('pointerdown', { bubbles: true, clientX: 40, clientY: 40 }))
+await attesa(50) // la timeline installa il gestore pointerup dopo il render
 W.document.dispatchEvent(new W.PointerEvent('pointerup', { bubbles: true }))
 await attesa(50)
 const tab = [...root.querySelectorAll('.tabs button')].find((b) => b.textContent.includes('Inspector'))
 tab.click()
 await attesa(100)
 
-root.querySelector('.aggiungi-fx').click()
-await attesa(50)
-
 const errori2 = []
+const scheda = async (nome) => { [...root.querySelectorAll('.schede-clip button')].find((b) => b.textContent.startsWith(nome)).click(); await attesa(50) }
+await scheda('Effects')
+if (intero && root.querySelectorAll('.inspector .effect').length !== STATE.effects.length) errori2.push('Pannelli mancanti')
+if (!statePath) {
+  await scheda('Timing')
+  const scelta = root.querySelector('select[aria-label="Transition"]')
+  const campo = root.querySelector('input[aria-label="Transition length"]').parentElement.querySelector('input[type=text]')
+  const digita = async (val, key) => {
+    campo.focus()
+    Object.getOwnPropertyDescriptor(W.HTMLInputElement.prototype, 'value').set.call(campo, val)
+    campo.dispatchEvent(new W.Event('input', { bubbles: true }))
+    await attesa(20)
+    campo.dispatchEvent(new W.KeyboardEvent('keydown', { key, bubbles: true }))
+    await attesa(20)
+    campo.blur()
+    await attesa(20)
+  }
+  operazioni.length = 0
+  await digita('0,35', 'Escape')
+  if (operazioni.length) errori2.push('Esc ha scritto la durata')
+  await digita('0,35', 'Enter')
+  scelta.value = ''
+  scelta.dispatchEvent(new W.Event('change', { bubbles: true }))
+  await attesa(30)
+  if (operazioni.length !== 2 || operazioni.some(([op, a]) => op !== 'crossfade' || a.clip_b !== 'c2') ||
+      operazioni[0][1].duration !== 0.35 || operazioni[1][1].duration !== 0) {
+    errori2.push('Durata o rimozione errata: ' + JSON.stringify(operazioni))
+  }
+  await scheda('Effects')
+  root.querySelector('button[title="Reset effect parameters and keyframes"]:enabled').click()
+  await attesa(30)
+  if (operazioni.at(-1)?.[1]?.params?.saturation !== 1) errori2.push('Reset effetto errato')
+}
+root.querySelector('.aggiungi-fx').click()
+await attesa(100)
+if (intero && root.querySelectorAll('.fxcard').length !== STATE.effects.length) errori2.push('Catalogo incompleto')
 const card = root.querySelector('.fxcard')
 if (!card) { console.log('"Add effect" non elenca niente'); process.exit(1) }
 card.dispatchEvent(new W.MouseEvent('mouseover', { bubbles: true }))
@@ -161,5 +208,6 @@ await attesa(100)
 if (!chiamate.some((u) => u.includes('/api/op/add_effect'))) errori2.push('il clic non ha chiamato add_effect')
 
 for (const e of errori2) console.log('  ' + e)
+for (const e of errori.slice(0, 4)) console.log(e)
 console.log(errori2.length ? '\ncatalogo effetti rotto' : 'catalogo effetti: passaggio del mouse e clic funzionano')
 process.exit(errori2.length || errori.length ? 1 : 0)

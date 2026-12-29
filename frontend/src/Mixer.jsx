@@ -78,17 +78,12 @@ export default function Mixer({ project, playhead, revision, run, setError, effe
       </div>
       {bus && (
         <>
-          <div className="section-title">{bus.name || bus.id} effects</div>
+          <div className="section-title" title="They work on the whole track, before its fader">{bus.name || bus.id} effects</div>
           <Effects key={bus.id} target={bus.id} list={bus.effects || []} clipTime={0} call={call}
+            playhead={playhead} revision={revision}
             effects={effects.filter((e) => e.name !== 'vst')} ha={{ video: false, audio: true }} />
-          <div className="hint">They work on the whole track, before its fader: one compressor hears every clip.</div>
         </>
       )}
-      <div className="hint">
-        Peak (line) and RMS (bar) under the playhead, as they will come out in the file: each track
-        with its effects and fader, the master with the real mix. Double-click a fader: 0 dB.
-        {surround && ' In 5.1 each track goes where its routing says: dialogue in the centre, music in front.'}
-      </div>
     </div>
   )
 }

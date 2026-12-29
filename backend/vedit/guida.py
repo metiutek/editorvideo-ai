@@ -99,6 +99,9 @@ chiamata e non righe di CSS. Se nessuno va bene,
 add_html con un documento HTML/CSS/JS su una traccia sopra la ripresa.
 Lo sfondo e' trasparente, il tempo della pagina e' quello della clip, e
 nell'interfaccia (open_ui) si vede animata dal vivo prima di renderizzare.
+I campi di un blocco gia' messo si cambiano con set_block, senza rifarlo.
+Font: list_fonts da' i nomi inclusi per categoria; nei titoli si usa il nome
+("Montserrat Black"), mai un percorso.
 Grafiche simili: un file html modello con {{segnaposto}} e add_html(vars=...),
 non un documento intero per ogni cartello.
 
@@ -115,6 +118,11 @@ set_clip blend (screen per luci e particelle), add_effect con glitch, warp, shak
 tilt3d, cielo e rimozione oggetti (list_effects), remove_background per scontornare senza green
 screen, pin_to_subject per agganciare una grafica a chi si muove. Ognuno deve
 avere un motivo nel racconto, come le transizioni.
+Fondale verde, blu o di un colore piatto: auto_key misura e regola da solo (effect "chromakey",
+"colorkey" per una tinta qualsiasi, "lumakey" per nero o bianco; point=[x,y] in frazioni se il
+colore non sta ai bordi). La clip va sopra allo sfondo; poi preview_frame sui bordi.
+Un effetto video puo' valere solo in una zona (mask={shape, x, y, w, h, feather, invert} in
+pixel del canvas) o in parte (update_effect mix, da 0 a 1): dosare e' meglio che togliere.
 
 Tracking ed evidenziare: track_mask segue un soggetto e ci mette sopra una
 maschera (sfocatura, mosaico, cornice colorata, spotlight che scurisce il

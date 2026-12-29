@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
+import { Chiedi, Segni } from './Segni.jsx'
+import { rifElemento } from './segni.js'
 import { ancoraTesto, areeDi, attornoAlCentro, calamita, conChiave, dentro, forma, inQuadro, misure, pieno,
   rettArea, rettMedia, testoScalato, tiraArea, trasformaA, versoLocale } from './tela.js'
 
@@ -21,6 +23,7 @@ const NOMI_AREA = { mask_blur: 'Blur', mask_pixelate: 'Mosaic', mask_box: 'Cover
  */
 export default function Gizmo({
   project, scelta, setScelta, playhead, k, tela, htmlRett, run, setError, onBozza, onApri,
+  refs = [], setRefs, indica = false, setIndica, chiede = false, setChiede, onChiedi, livello = null,
 }) {
   const box = useRef(null)
   const gesto = useRef(null)
@@ -29,6 +32,7 @@ export default function Gizmo({
   const [scrive, setScrive] = useState(null)    // {id, testo}: testo che si riscrive sul posto
   const scrittura = useRef(null)
   const [testi, setTesti] = useState({})
+  const [premuto, setPremuto] = useState(null)  // dove si e' premuto sull'elemento scelto: {id, p, t}
   const canvas = misure(project)
   const media = Object.fromEntries((project?.media || []).map((m) => [m.id, m]))
 
@@ -64,7 +68,11 @@ export default function Gizmo({
     return { clip, track, t, tr, rett, f: forma(rett, tr), vuoto: clip.type === 'html' && !htmlRett[clip.id] }
   })
   const el = elementi.find((e) => e.clip.id === scelta)
-  const aree = el ? areeDi(el.clip, el.t) : []
+  // un livello di regolazione o il master non si vedono, ma le maschere dei loro effetti si tirano
+  const senzaCorpo = !el && livello ? { clip: livello, track: {}, t: Math.max(0, playhead - (livello.start || 0)),
+    tr: { x: 0, y: 0, scale: 1, rotation: 0 } } : null
+  const conAree = el || senzaCorpo
+  const aree = conAree ? areeDi(conAree.clip, conAree.t) : []
 
   const punto = (e) => {
     const r = box.current.getBoundingClientRect()
@@ -106,7 +114,7 @@ export default function Gizmo({
       for (const c of g.modo === 'move' ? ['x', 'y'] : ['x', 'y', 'w', 'h']) {
         cambiati[c] = conChiave(g.area.params[c], t, n[c])
       }
-      g.op = ['update_effect', { clip_id: id, index: g.area.i, params: cambiati }]
+      g.op = ['update_effect', { clip_id: id, index: g.area.i, [g.area.maschera ? 'mask' : 'params']: cambiati }]
       setVivo({ area: { ...g.area, ...n }, testo: `${n.w} × ${n.h}` })
       return
     }
@@ -179,7 +187,7 @@ export default function Gizmo({
   }, [])
 
   const giu = (e) => {
-    if (e.button || e.target.closest('textarea')) return
+    if (e.button || e.target.closest('textarea, .g-chiedi, .segno-nota')) return
     e.preventDefault()
     document.activeElement?.blur?.()     // i tasti tornano alla timeline
     const p = punto(e)
@@ -189,10 +197,13 @@ export default function Gizmo({
     }
     const { modo, area } = e.target.dataset
     // il corpo del riquadro non decide: sopra una ripresa scelta puo' esserci un titolo
-    if (modo && el && !(modo === 'move' && area == null)) { parte(el, modo, area != null ? aree.find((a) => a.i === +area) : undefined); return }
+    if (modo && conAree && !(modo === 'move' && area == null)) { parte(conAree, modo, area != null ? aree.find((a) => a.id === area) : undefined); return }
     const c = colpito(p, e.altKey)
     if (!c) { setScelta(null); return }
+    setPremuto({ id: c.clip.id, p, t: playhead })
     if (c.clip.id !== scelta) setScelta(c.clip.id)
+    // con la domanda aperta si sta indicando, non spostando
+    else if (chiede) return
     // lo sfondo prima si sceglie e poi si muove: un clic a vuoto non lo sposta
     if (c.clip.id === scelta || !pieno(c.f, canvas)) parte(c, 'move')
   }
@@ -203,6 +214,16 @@ export default function Gizmo({
   })
   const altro = !gesto.current && sotto && sotto !== scelta ? elementi.find((e) => e.clip.id === sotto) : null
   const bloccato = el?.track.locked
+  const segno = premuto && el && premuto.id === el.clip.id && Math.abs(premuto.t - playhead) < 1e-3 ? premuto.p : null
+  const larga = canvas.w * k, alta = canvas.h * k
+  /** Sotto l'elemento, o dentro il quadro se sotto non c'e' posto. */
+  const postoDomanda = () => {
+    const a = el.f.rot * Math.PI / 180
+    const mezza = (Math.abs(el.f.w * Math.sin(a)) + Math.abs(el.f.h * Math.cos(a))) / 2
+    const giu = (el.f.cy + mezza + canvas.h / 2) * k + 10
+    const meta = Math.min(larga / 2, chiede ? 150 : 34)
+    return { left: Math.max(meta, Math.min(larga - meta, (el.f.cx + canvas.w / 2) * k)), top: Math.max(4, Math.min(alta - 36, giu)) }
+  }
   const riscrivi = (v) => { scrittura.current = v; setScrive(v) }
   const finisciTesto = (salva) => {
     const s = scrittura.current
@@ -239,13 +260,13 @@ export default function Gizmo({
         </div>
       )}
 
-      {el && !bloccato && aree.map((a) => {
-        const ora = vivo?.area?.i === a.i ? vivo.area : a
+      {conAree && !bloccato && aree.map((a) => {
+        const ora = vivo?.area?.id === a.id ? vivo.area : a
         return (
-          <div key={a.i} className={`g-area ${a.tonda ? 'tonda' : ''}`} style={stile(forma(rettArea(ora, canvas), el.tr))}
-            data-modo="move" data-area={a.i} title="Drag the area, or its corners">
-            <span className="g-nome">{NOMI_AREA[a.type] || a.type}{vivo?.area?.i === a.i ? ` · ${vivo.testo}` : ''}</span>
-            {ANGOLI.map((c) => <b key={c} className={`g-angolo ${c}`} data-modo={c} data-area={a.i} title="Resize the area" />)}
+          <div key={a.id} className={`g-area ${a.tonda ? 'tonda' : ''}`} style={stile(forma(rettArea(ora, canvas), conAree.tr))}
+            data-modo="move" data-area={a.id} title="Drag the area, or its corners">
+            <span className="g-nome">{a.maschera ? 'Mask' : NOMI_AREA[a.type] || a.type}{vivo?.area?.id === a.id ? ` · ${vivo.testo}` : ''}</span>
+            {ANGOLI.map((c) => <b key={c} className={`g-angolo ${c}`} data-modo={c} data-area={a.id} title="Resize the area" />)}
           </div>
         )
       })}
@@ -265,6 +286,16 @@ export default function Gizmo({
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) finisciTesto(true)
           }} />
       )}
+
+      {el && !indica && !scrive && !vivo && onChiedi && (<>
+        {chiede && segno && pieno(el.f, canvas) && (
+          <i className="g-qui" style={{ left: `${50 + (segno.x / canvas.w) * 100}%`, top: `${50 + (segno.y / canvas.h) * 100}%` }} />
+        )}
+        <Chiedi key={el.clip.id} aperto={chiede} setAperto={setChiede} nome={el.clip.name || el.clip.type} stile={postoDomanda()}
+          onManda={(testo) => onChiedi(testo, rifElemento(el, segno, playhead, canvas))} />
+      </>)}
+      {setRefs && <Segni refs={refs} setRefs={setRefs} attivo={indica} setAttivo={setIndica} project={project}
+        playhead={playhead} canvas={canvas} k={k} punto={punto} colpito={colpito} />}
     </div>
   )
 }

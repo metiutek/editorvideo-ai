@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from . import effects as fx
-from . import blocchi, captions, htmlclip, moves
+from . import blocchi, captions, fonts, htmlclip, moves
 from . import particelle
 from . import keyframes as kf
 from . import probe as probe_mod
@@ -746,6 +746,9 @@ class Store:
     def add_text(self, text: str, track_id: str | None = None, start: float = 0.0, duration: float = 3.0,
                  **style: Any) -> Clip:
         st = TextStyle(text=text)
+        style = self._stile_testo(style, float(style.get("font_size") or st.font_size))
+        if not style.get("font") and not style.get("font_file"):
+            style["font"] = fonts.predefinito()
         for k, v in style.items():
             if not hasattr(st, k):
                 raise EditError(f"unknown text style {k!r}; allowed: {', '.join(vars(st))}")
@@ -759,6 +762,20 @@ class Store:
             track.clips.append(c)
             track.clips.sort(key=lambda x: x.start)
         return c
+
+    @staticmethod
+    def _stile_testo(valori: dict, corpo: float) -> dict:
+        """Controlla il font e apre ``look`` (uno stile di titolo pronto) nei suoi campi."""
+        try:
+            look = valori.get("look")
+            valori = {k: v for k, v in valori.items() if k != "look"}
+            if look:       # cio' che si chiede a parte vince sullo stile
+                valori = {**fonts.stile(look, corpo), **{k: v for k, v in valori.items() if v is not None}}
+            if valori.get("font"):
+                fonts.controlla(valori["font"])
+        except fonts.FontError as exc:
+            raise EditError(str(exc)) from exc
+        return valori
 
     def import_subtitles(self, path: str | None = None, testo: str | None = None,
                          fmt: str | None = None, offset: float = 0.0,
@@ -917,6 +934,25 @@ class Store:
             raise EditError(str(exc)) from exc
         return self.add_html(html=doc, track_id=track_id, start=start, duration=durata,
                              name=name or f"block {block}")
+
+    def set_block(self, clip_id: str, vars: dict) -> Clip:
+        """Cambia testo, colori e misure di una grafica messa con ``add_block``.
+
+        Le voci assenti restano come sono; None rimette il valore di partenza.
+        """
+        _, clip = self.clip_for_edit(clip_id)
+        par = blocchi.parametri(clip.html) if clip.type == "html" else None
+        if par is None:
+            raise EditError(f"clip {clip_id} was not made by add_block")
+        nuovi = {k: v for k, v in {**par["vars"], **(vars or {})}.items() if v is not None}
+        try:
+            doc, _ = blocchi.documento(par["block"], nuovi, clip.duration)
+        except ValueError as exc:
+            raise EditError(str(exc)) from exc
+        self._touch()
+        clip.html = doc
+        self._done()
+        return clip
 
     def add_particles(self, kind: str = "snow", track_id: str | None = None, start: float = 0.0,
                       duration: float = 5.0, color: str | None = None, density: float = 1.0,
@@ -1919,6 +1955,10 @@ class Store:
         track, clip = self.clip_for_edit(clip_id)
         if clip.type != "text" or clip.text is None:
             raise EditError(f"clip {clip_id} is not a text clip")
+        values = self._stile_testo(values, float(values.get("font_size") or clip.text.font_size))
+        # il nome del font vince sul file: chi indica un file vuole quello
+        if values.get("font_file") and not values.get("font"):
+            values["font"] = ""
         allowed = set(vars(TextStyle()))
         bad = set(values) - allowed
         if bad:
@@ -1935,15 +1975,90 @@ class Store:
         return clip
 
     # ---- effetti -------------------------------------------------------
-    def add_effect(self, clip_id: str | None, effect: str, params: dict | None = None) -> Effect:
-        """clip_id=None applica l'effetto al master; l'id di una traccia, al suo bus audio."""
+    def add_effect(self, clip_id: str | None, effect: str, params: dict | None = None,
+                   index: int | None = None, mask: dict | None = None) -> Effect:
+        """clip_id=None applica l'effetto al master; l'id di una traccia, al suo bus audio.
+
+        ``index`` e' il posto nella catena (assente = in fondo), ``mask`` dove vale.
+        """
         clean = fx.validate_effect(effect, params or {})
         if clip_id is not None:
             self._effect_fits(clip_id, [effect])
         target = self._effect_list(clip_id)
+        forma = self._maschera(effect, mask) if mask else None
         self._touch()
-        e = Effect(type=effect, params=clean)
-        target.append(e)
+        e = Effect(type=effect, params=clean, mask=forma)
+        target.insert(len(target) if index is None else max(0, min(int(index), len(target))), e)
+        self._done()
+        return e
+
+    def auto_key(self, clip_id: str, index: int | None = None, effect: str = "chromakey",
+                 t: float | None = None, point: list | None = None, at: int | None = None) -> dict:
+        """Regola una chiave da sola: colore e soglie misurati sul fotogramma che ci entra.
+
+        ``index`` e' una chiave gia' messa; senza, si aggiunge ``effect`` (al posto ``at``) gia'
+        regolato. ``t`` e' in secondi di timeline, ``point`` [x, y] in frazioni del quadro: il
+        colore si prende li' invece che dai bordi.
+        """
+        from . import chiave
+
+        _, clip = self.clip_for_edit(clip_id)
+        nuovo = index is None
+        if not nuovo and not 0 <= index < len(clip.effects):
+            raise EditError(f"effect index {index} out of range (0..{len(clip.effects) - 1})")
+        tipo = effect if nuovo else clip.effects[index].type
+        if tipo not in chiave.CHIAVI:
+            raise EditError(f"{tipo!r} is not a key: use one of {list(chiave.CHIAVI)}")
+        if nuovo:
+            self._effect_fits(clip_id, [tipo])
+        posto = index if not nuovo else len(clip.effects) if at is None else max(0, min(int(at), len(clip.effects)))
+        fine = clip.start + clip.duration - 0.05
+        quando = max(clip.start, min(fine, clip.start + clip.duration / 2 if t is None else float(t)))
+        nota = ""
+        try:
+            misure = chiave.misura(self.project, clip_id, posto, quando, tipo, point)
+        except ValueError as exc:
+            # senza un fondale riconoscibile la chiave entra coi valori di serie: il colore si indica a mano
+            if not nuovo:
+                raise EditError(str(exc)) from exc
+            misure, nota = {}, str(exc)
+        if nuovo:
+            e = self.add_effect(clip_id, tipo, misure, posto)
+        else:
+            e = self.update_effect(clip_id, posto, misure)
+        return {"index": posto, "type": tipo, "params": e.params, **({"note": nota} if nota else {})}
+
+    @staticmethod
+    def _descrivi_effetti(lista: list[Effect]) -> list[dict]:
+        out = []
+        for i, e in enumerate(lista):
+            d = {"i": i, "type": e.type, "params": e.params, "enabled": e.enabled}
+            if e.mask:
+                d["mask"] = e.mask
+            if e.mix != 1:
+                d["mix"] = e.mix
+            out.append(d)
+        return out
+
+    @staticmethod
+    def _maschera(effect: str, mask: dict) -> dict:
+        if fx._spec(effect).kind != "video":
+            raise EditError(f"{effect!r} works on sound: it cannot have a mask")
+        return fx.valida_maschera(mask)
+
+    def transfer_effect(self, clip_id: str | None, index: int, to_clip: str | None,
+                        to: int | None = None) -> Effect:
+        """Sposta un effetto da una catena a un'altra (clip, traccia o master=None), con le sue scelte."""
+        if clip_id == to_clip:
+            return self.move_effect(clip_id, index, len(self._effect_list(clip_id)) if to is None else to)[0]
+        da, verso = self._effect_list(clip_id), self._effect_list(to_clip)
+        if not (0 <= index < len(da)):
+            raise EditError(f"effect index {index} out of range (0..{len(da) - 1})")
+        if to_clip is not None:
+            self._effect_fits(to_clip, [da[index].type])
+        self._touch()
+        e = da.pop(index)
+        verso.insert(len(verso) if to is None else max(0, min(int(to), len(verso))), e)
         self._done()
         return e
 
@@ -2005,16 +2120,32 @@ class Store:
         return self.clip_for_edit(clip_id)[1].effects
 
     def update_effect(self, clip_id: str | None, index: int, params: dict | None = None,
-                      enabled: bool | None = None) -> Effect:
+                      enabled: bool | None = None, mask: dict | bool | None = None,
+                      mix: float | None = None) -> Effect:
+        """Cambia un effetto: parametri, acceso o spento, dove vale e quanto si vede.
+
+        ``mask`` corregge solo le voci che nomina e la crea se manca; ``False`` la toglie.
+        ``mix`` va da 0 (immagine di partenza) a 1.
+        """
         lst = self._effect_list(clip_id)
         if not (0 <= index < len(lst)):
             raise EditError(f"effect index {index} out of range (0..{len(lst) - 1})")
         e = lst[index]
+        if mix is not None:
+            if fx._spec(e.type).kind != "video":
+                raise EditError(f"{e.type!r} works on sound: mix is for video effects")
+            mix = float(mix)
+            if not 0 <= mix <= 1:
+                raise EditError("mix ranges from 0 to 1")
+        forma = self._maschera(e.type, {**(e.mask or {}), **mask}) if isinstance(mask, dict) else None
+        puliti = fx.validate_effect(e.type, {**e.params, **params}) if params else None
         self._touch()
-        if params:
-            merged = dict(e.params)
-            merged.update(params)
-            e.params = fx.validate_effect(e.type, merged)
+        if puliti is not None:
+            e.params = puliti
+        if forma or mask is False:
+            e.mask = forma
+        if mix is not None:
+            e.mix = mix
         if enabled is not None:
             e.enabled = bool(enabled)
         self._done()
@@ -2261,6 +2392,16 @@ class Store:
                 out.append(self.add_clip(m.id, track_id, float(start), 0.0, None, nome))
         return out
 
+    @staticmethod
+    def _paired(a: Clip, b: Clip) -> bool:
+        """Anche nei vecchi progetti riconosci l'incrocio dai due fade audio."""
+        d = a.transition_out.duration or a.fade_out
+        if d <= 0 or b.start <= a.start or abs(a.end - b.start - d) > 1e-6:
+            return False
+        if a.transition_out.partner:
+            return a.transition_out.partner == b.id
+        return abs(a.audio.fade_out - d) < 1e-6 and abs(b.audio.fade_in - d) < 1e-6
+
     def crossfade(self, clip_a: str, clip_b: str, duration: float = 1.0,
                   type: str = "dissolve") -> dict:
         """Transizione tra due clip consecutive: sovrappone B sotto A e la scopre.
@@ -2277,20 +2418,32 @@ class Store:
         if a.id == b.id or b.start <= a.start:
             raise EditError("the transition goes from the earlier clip (clip_a) to the later one (clip_b)")
         d = min(float(duration), a.duration * 0.9, b.duration * 0.9)
-        if d <= 0:
+        if d < 0 or (d == 0 and not self._paired(a, b)):
             raise EditError("invalid transition duration")
-        self._touch()
         # B (e tutto cio' che segue) risale fino a sovrapporsi ad A di d secondi
         delta = b.start - (a.end - d)
         spostate = [c for c in tb.clips if c.start >= b.start - 1e-6]
+        for c in [a, *spostate]:
+            for track, linked in self.collegate(c):
+                if track.locked:
+                    self.clip_for_edit(linked.id)
+        self._touch()
         for c in spostate:
             c.start = max(0.0, c.start - delta)
         for c in spostate:
             self._allinea(c)
-        self._apply_transition(a, type, d)
+        self._apply_transition(a, type if d else "dissolve", d)
+        if d:
+            a.transition_out.partner = b.id
         # l'audio si incrocia sempre in dissolvenza, qualunque sia l'effetto video
-        a.audio.fade_out = d
-        b.audio.fade_in = d
+        for clip, lato in ((a, "fade_out"), (b, "fade_in")):
+            setattr(clip.audio, lato, d)
+            # Con audio separato la clip video è muta. Sfuma la sua sorgente
+            # anche sulla traccia audio, senza cambiare musica collegata a mano.
+            if ta.kind == "video" and clip.media:
+                for track, linked in self.collegate(clip):
+                    if track.kind == "audio" and linked.media == clip.media:
+                        setattr(linked.audio, lato, d)
         self._done()
         return {"duration": d, "type": type, "a": a.id, "b": b.id, "shift": round(-delta, 3)}
 
@@ -2539,8 +2692,7 @@ class Store:
             "master": {
                 "loudnorm": {"enabled": p.master.loudnorm.enabled, "target_lufs": p.master.loudnorm.i,
                              "measured": bool(p.master.loudnorm.measured)},
-                "effects": [{"type": e.type, "params": e.params, "enabled": e.enabled}
-                            for e in p.master.effects],
+                "effects": self._descrivi_effetti(p.master.effects),
                 "volume": p.master.volume,
             },
         }
@@ -2559,8 +2711,7 @@ class Store:
                 "clips": [],
             }
             if t.effects:
-                tr["effects"] = [{"i": i, "type": x.type, "params": x.params, "enabled": x.enabled}
-                                 for i, x in enumerate(t.effects)]
+                tr["effects"] = self._descrivi_effetti(t.effects)
             for c in sorted(t.clips, key=lambda x: x.start):
                 item: dict[str, Any] = {
                     "id": c.id, "type": c.type, "name": c.name,
@@ -2586,10 +2737,7 @@ class Store:
                     item["transition"] = {"type": c.transition_out.type,
                                           "duration": c.transition_out.duration}
                 if c.effects:
-                    item["effects"] = [
-                        {"i": i, "type": e.type, "params": e.params, "enabled": e.enabled}
-                        for i, e in enumerate(c.effects)
-                    ]
+                    item["effects"] = self._descrivi_effetti(c.effects)
                 if detail == "full":
                     # la UI ha bisogno di tutti i campi, anche quelli ai valori
                     # di default, per poterli mostrare nei controlli
@@ -2597,6 +2745,10 @@ class Store:
                                 enabled=c.enabled, color=c.color,
                                 fade_in=c.fade_in, fade_out=c.fade_out,
                                 transition_out=vars(c.transition_out))
+                    if c.transition_out.duration or c.fade_out:
+                        partners = [b.id for b in t.clips if self._paired(c, b)]
+                        if len(partners) == 1:
+                            item["crossfade_to"] = partners[0]
                     item["transform"] = vars(c.transform)
                     item["audio"] = vars(c.audio)
                     if c.text:

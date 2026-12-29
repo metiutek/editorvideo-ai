@@ -11,15 +11,16 @@ import asyncio
 import copy
 import hashlib
 import importlib.util
+import itertools
 import json
 import mimetypes
 import os
+import re
 import threading
 import tempfile
 import time
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -35,17 +36,18 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import chat as chat_mod
 from . import effects as fx
-from . import (blocchi, captions, dettatura, domande, ffmpeg, figli, generativo, gusto, htmlclip, hw, interscambio, lezioni, llm, memoria, particelle, presets, progetti, proxy, raccolte,
+from . import (blocchi, captions, dettatura, domande, ffmpeg, figli, fonts, generativo, gusto, htmlclip, hw, interscambio, lezioni, llm, memoria, particelle, presets, progetti, proxy, raccolte,
                render, review, social, stili, tts, web)
 from . import piano as piano_mod
 from . import probe as probe_mod
 from .model import TRANSITIONS, Effect
+from .monitor import Monitor, Superato
 from .store import FORMATI, PRESETS, EditError, Store, info_copertina
 
 def _frontend_dir() -> Path:
@@ -68,12 +70,12 @@ FRONTEND = _frontend_dir()
 OPS = {
     "import_media", "set_media", "describe_media", "remove_media", "rename_folder",
     "add_track", "set_track", "set_sidechain", "remove_track", "move_track",
-    "add_clip", "add_text", "add_color", "add_adjustment", "add_html", "add_block", "add_particles", "set_particles", "set_html", "remove_clip", "unlink_clip", "move_clip",
+    "add_clip", "add_text", "add_color", "add_adjustment", "add_html", "add_block", "set_block", "add_particles", "set_particles", "set_html", "remove_clip", "unlink_clip", "move_clip",
     "ripple_trim", "roll_edit", "slip_clip", "slide_clip", "import_subtitles",
     "set_master_volume", "move_layer", "trim_clip",
     "split_clip", "set_speed", "freeze_frame", "speed_ramp", "set_reverse", "set_transform", "camera_move", "set_audio",
-    "set_fades", "set_clip", "set_text", "add_effect", "update_effect",
-    "remove_effect", "move_effect", "append_sequence", "crossfade", "set_transition", "close_gaps",
+    "set_fades", "set_clip", "set_text", "add_effect", "update_effect", "auto_key",
+    "remove_effect", "move_effect", "transfer_effect", "append_sequence", "crossfade", "set_transition", "close_gaps",
     "set_loudnorm", "set_settings", "set_format", "set_cover", "add_covers", "remove_cover", "add_voiceover", "undo", "redo", "save",
     "remove_clips", "move_clips", "split_at", "enable_clips", "link_clips", "remove_range",
     "copy_clips", "paste_clips", "duplicate_clips", "paste_attributes",
@@ -117,6 +119,9 @@ class Session:
         # non riporta la timeline indietro di un passo.
         self.seq = 0
         self._rev_cache: tuple | None = None
+        # la timeline esatta, renderizzata a pezzi in sottofondo (monitor.py)
+        self.monitor = Monitor(lambda: _preview_dir(), self.publish,
+                               lambda: any(j.get("state") == "running" for j in self.jobs.values()))
 
     def need(self) -> Store:
         if self.store is None:
@@ -157,8 +162,11 @@ class Session:
         c = self._rev_cache
         if c and c[0] is store and c[1] is store.project and c[2] == store.version:
             return c[3]
+        from . import monitor
+
         project, version = store.project, store.version
-        blob = json.dumps(project.to_dict(), sort_keys=True).encode()
+        # anche il motore: dopo un aggiornamento le anteprime di prima non sono piu' quelle vere
+        blob = monitor.motore().encode() + json.dumps(project.to_dict(), sort_keys=True).encode()
         rev = hashlib.sha1(blob).hexdigest()[:16]
         self._rev_cache = (store, project, version, rev)
         return rev
@@ -592,6 +600,7 @@ def stacca() -> None:
     if S.store is not None:
         S.store.on_change = None
     S.store = None
+    S.monitor.ferma()
     carica_chat()
     S.publish({"type": "project"})
 
@@ -1041,6 +1050,66 @@ async def waveform(media_id: str) -> dict:
     store = S.need()
     m = store.media_or_die(media_id)
     return {"peaks": await _in_coda(proxy.waveform, m), "duration": m.duration}
+
+
+@app.get("/api/fonts")
+async def caratteri() -> dict:
+    """I font per i titoli, gli stili pronti e le preferenze di chi monta."""
+    famiglie = await _in_coda(fonts.elenco)
+    return {"famiglie": famiglie, "preferenze": {**fonts.preferenze(), "predefinito": fonts.predefinito()},
+            "stili": [{"id": i, "nome": n, "campi": fonts.stile(i, 64)} for i, (n, _) in fonts.STILI.items()]}
+
+
+@app.get("/api/font/{font_id}")
+def carattere(font_id: str) -> Response:
+    f = fonts.file_di(font_id)
+    if not f:
+        raise HTTPException(404, "font not found")
+    return Response(fonts.per_browser(f), media_type="font/ttf", headers={"Cache-Control": "max-age=86400"})
+
+
+@app.post("/api/fonts/preferenze")
+def preferenze_caratteri(body: dict) -> dict:
+    try:
+        return fonts.imposta(**{k: body.get(k) for k in ("predefinito", "preferiti", "recenti")})
+    except (fonts.FontError, TypeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/fonts/installa")
+async def installa_carattere(body: dict) -> dict:
+    try:
+        return {"fonts": await asyncio.to_thread(fonts.installa, str(body.get("fonte") or ""))}
+    except fonts.FontError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/fonts/carica")
+async def carica_carattere(file: UploadFile = File(...)) -> dict:
+    dati = await file.read(fonts.MAX_FILE + 1)
+    try:
+        return {"fonts": [await asyncio.to_thread(fonts.aggiungi, file.filename or "font.ttf", dati)]}
+    except fonts.FontError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+class OndeBody(BaseModel):
+    dove: str | None = None
+    indice: int
+    da: float = 0.0
+    durata: float = 30.0
+    params: dict | None = None
+
+
+@app.post("/api/onde")
+async def onde_effetto(body: OndeBody) -> dict:
+    """Il suono prima e dopo un effetto, livelli e spettro, per un tratto di timeline (onde.py)."""
+    from . import onde
+
+    try:
+        return await _in_coda(onde.attorno, _snapshot(), body.dove, body.indice, body.da, body.params, body.durata)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/media/{media_id}/strip")
@@ -1502,11 +1571,6 @@ def _temp_beside(out: Path) -> Path:
     return out.with_name(f"~{uuid.uuid4().hex[:8]}_{out.name}")
 
 
-# Fotogrammi al secondo dei segmenti di anteprima. Solo la codifica sta sulla
-# GPU: filtri, sovrapposizioni e scalatura sono su CPU, e il loro costo e' per
-# fotogramma prodotto. Su una timeline a 60 fps questo dimezza l'attesa.
-PREVIEW_FPS = 30.0
-
 # Quanti render di anteprima possono girare insieme. Non e' un limite di CPU:
 # oltre qualche ffmpeg in parallelo si litiga la memoria e il disco, e ognuno
 # diventa piu' lento di quanto si guadagni dal parallelismo.
@@ -1563,13 +1627,17 @@ def _aggiungi_prova(snap, effetti: list[Effect], clip_id: str | None) -> None:
 
 @app.get("/api/frame")
 def frame(t: float = 0.0, width: int = 960,
-          effect: str | None = None, preset: str | None = None, clip: str | None = None):
+          effect: str | None = None, preset: str | None = None, clip: str | None = None,
+          nodo: str | None = None):
     """Fotogramma della timeline: e' l'anteprima usata durante lo scrub.
 
     Con ``effect`` (un effetto) o ``preset`` (un look della libreria, che e' una
     catena di effetti) il fotogramma esce come se fosse applicato, senza
-    applicarlo davvero.
+    applicarlo davvero. Con ``nodo`` (vedi ``nodi.py``) esce cio' che c'e' in quel
+    punto della catena.
     """
+    if nodo:
+        return _frame_nodo(nodo, t, width)
     store = S.need()
     if store.project.duration() <= 0:
         raise HTTPException(400, "empty timeline")
@@ -1599,10 +1667,94 @@ def frame(t: float = 0.0, width: int = 960,
                 try:
                     _produce(out, lambda tmp: render.render_frame(
                         snap, t, str(tmp), width, use_proxy=True))
+                    _scalda_se_resta(snap, t, width)
                 except Exception as exc:
                     raise HTTPException(500, f"preview failed: {exc}") from exc
     return FileResponse(out, media_type="image/jpeg",
                         headers={"Cache-Control": "public, max-age=86400"})
+
+
+def _frame_nodo(nodo: str, t: float, width: int):
+    """La chiave e' il contenuto fino al nodo: un ritocco a valle non rifa' le miniature a monte."""
+    from . import monitor, nodi
+
+    try:
+        p = nodi.fino_a(_snapshot(), nodo)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    if not 0 <= t < p.duration():
+        raise HTTPException(400, "nothing at this time")
+    key = f"n_{monitor.impronta(p, 'video', t, t + 0.05, f'{t:.3f}_{width}')}"
+    out = _preview_dir() / f"{key}.jpg"
+    if not _ready(out):
+        with _key_lock(key):
+            if not _ready(out):
+                try:
+                    _produce(out, lambda tmp: render.render_frame(p, t, str(tmp), width, use_proxy=True))
+                except Exception as exc:
+                    raise HTTPException(500, f"preview failed: {exc}") from exc
+    return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+# regolazioni che si possono guardare prima di confermarle: toccano solo la copia
+BOZZE = {"set_transform", "set_text", "set_clip", "set_fades", "set_transition", "update_effect",
+         "add_effect", "set_particles", "set_block", "set_track", "add_text"}
+
+
+class BozzaBody(BaseModel):
+    op: str
+    args: dict = {}
+    t: float = 0.0
+    width: int = 960
+
+
+@app.post("/api/frame/bozza")
+def frame_bozza(body: BozzaBody):
+    """Il fotogramma come verrebbe con una regolazione che si sta ancora facendo.
+
+    Mentre si trascina un cursore il progetto non cambia (niente annulla da
+    disfare, niente salvataggi), ma cio' che si vede e' gia' il render vero.
+    """
+    if body.op not in BOZZE:
+        raise HTTPException(400, f"cannot preview: {body.op}")
+    prova = Store(_snapshot(), autosave=False)
+    try:
+        getattr(prova, body.op)(**body.args)
+    except TypeError as exc:
+        raise HTTPException(400, f"invalid arguments for {body.op}: {exc}") from exc
+    except (EditError, ValueError, KeyError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    out = _temp_beside(_preview_dir() / "bozza.jpg")
+    try:
+        with _preview_slots:
+            render.render_frame(prova.project, body.t, str(out), body.width, use_proxy=True)
+        return Response(out.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        raise HTTPException(500, f"preview failed: {exc}") from exc
+    finally:
+        out.unlink(missing_ok=True)
+
+
+# ultimo fotogramma chiesto: se la testina resta li', le riprese che ci si
+# vedono si tengono decodificate e ogni ritocco successivo costa meno di meta'
+_fermo: dict[str, Any] = {"n": 0}
+
+
+def _scalda_se_resta(snap, t: float, width: int) -> None:
+    _fermo["n"] += 1
+    n = _fermo["n"]
+
+    def lavora() -> None:
+        if _fermo["n"] != n:
+            return
+        try:
+            render.scalda(snap, t, width)
+        except Exception:  # noqa: BLE001 - e' solo un anticipo: senza, si va piano
+            pass
+
+    timer = threading.Timer(0.25, lavora)
+    timer.daemon = True
+    timer.start()
 
 
 @app.get("/api/mixer/levels")
@@ -1645,99 +1797,35 @@ def scope(t: float = 0.0, view: str = "waveform"):
                         headers={"Cache-Control": "public, max-age=86400"})
 
 
-def _segment(start: float, duration: float, height: int) -> tuple[Path, float, float]:
-    """Percorso in cache del segmento; lo renderizza se manca."""
+@app.get("/api/monitor")
+def monitor_mappa(t: float = 0.0) -> dict:
+    """I pezzi esatti attorno a ``t``, con quali sono gia' pronti; gli altri partono in sottofondo."""
     store = S.need()
-    total = store.project.duration()
-    if total <= 0:
+    if store.project.duration() <= 0:
         raise HTTPException(400, "empty timeline")
-    start = max(0.0, min(start, max(0.0, total - 0.05)))
-    duration = max(0.2, min(duration, total - start))
+    with S.lock:
+        revisione, snap = S.revision(), copy.deepcopy(store.project)
+    return S.monitor.prepara(snap, revisione, max(0.0, t))
 
-    # Il costo del segmento e' per fotogramma prodotto: su un progetto a 60 fps
-    # renderizzarne meta' dimezza l'attesa prima che parta la riproduzione. E'
-    # il compromesso normale di un monitor di lavorazione — il file finale esce
-    # sempre agli fps del progetto. Sta nella chiave perche' descrive il
-    # contenuto del file in cache.
-    fps = min(float(store.project.settings.fps or PREVIEW_FPS), PREVIEW_FPS)
 
-    revisione = f"p_{S.revision()}_{start:.3f}_{duration:.3f}_{height}_{fps:g}"
-    out = _segmenti.get(revisione)
-    if out is not None and _ready(out):
-        return out, start, duration
-
-    w = int(store.project.settings.width * height / max(1, store.project.settings.height))
-    w += w % 2
-    snap = _snapshot()
-    opts = render.RenderOptions(
-        quality="draft", start=start, end=start + duration,
-        width=w, height=height, fps=fps, use_proxy=True, audio_bitrate="128k",
-    )
-    # Chiave dal contenuto, come i pezzi dell'export: con la revisione ogni
-    # modifica buttava via tutti i segmenti pronti, anche quelli lontani dal
-    # punto toccato, e in modalita' fedele si riaspettava a ogni ritocco.
+@app.get("/api/monitor/{chiave}")
+def monitor_pezzo(chiave: str):
+    """Un pezzo da attaccare al player. 410 se il montaggio e' cambiato e non serve piu'."""
+    if not re.fullmatch(r"[0-9a-f]{24}", chiave):
+        raise HTTPException(404, "unknown part")
+    testata = {"Cache-Control": "public, max-age=86400"}
     try:
-        with tempfile.TemporaryDirectory(prefix="vedit_seg_") as wd:
-            args, *_ = render.build_command(snap, replace(opts, output=str(Path(wd) / "s.mp4")), Path(wd))
-            key = "s_" + render.chiave_pezzo(args, Path(wd))
-    except Exception as exc:
+        pronto = S.monitor.gia_fatto(chiave)
+        if pronto:
+            return FileResponse(pronto, media_type="video/mp4", headers=testata)
+        # l'inizio si aspetta qui, cosi' un errore ha ancora il suo codice; il resto scorre
+        flusso = S.monitor.segui(chiave)
+        primo = next(flusso, b"")
+    except Superato as exc:
+        raise HTTPException(410, "the edit has changed") from exc
+    except (RuntimeError, TimeoutError) as exc:
         raise HTTPException(500, f"preview failed: {exc}") from exc
-    out = _preview_dir() / f"{key}.mp4"
-    _segmenti[revisione] = out
-    if len(_segmenti) > 512:
-        _segmenti.clear()
-    if _ready(out):
-        os.utime(out)
-        return out, start, duration
-
-    def make(tmp: Path) -> None:
-        render.render(snap, replace(opts, output=str(tmp)))
-
-    with _key_lock(key):
-        # potrebbe averlo appena finito il prefetch mentre aspettavamo il lock
-        if not _ready(out):
-            try:
-                _produce(out, make)
-            except Exception as exc:
-                raise HTTPException(500, f"preview failed: {exc}") from exc
-            proxy.pota(_preview_dir(), proxy.tetto_mb("VEDIT_CACHE_ANTEPRIMA_MB", 2048))
-    return out, start, duration
-
-
-# revisione + tratto -> file del segmento: a progetto fermo la chiave per
-# contenuto non si ricalcola a ogni richiesta del player
-_segmenti: dict[str, Path] = {}
-
-
-@app.get("/api/preview")
-def preview(start: float = 0.0, duration: float = 10.0, height: int = 540):
-    """Segmento riprodotto dal player: renderizzato in bozza e messo in cache."""
-    out, _, _ = _segment(start, duration, height)
-    return FileResponse(out, media_type="video/mp4",
-                        headers={"Cache-Control": "public, max-age=86400"})
-
-
-@app.post("/api/preview/prefetch")
-def preview_prefetch(start: float = 0.0, duration: float = 10.0, height: int = 540) -> dict:
-    """Prepara un segmento in sottofondo, cosi' e' pronto quando servira'.
-
-    Il player lo chiama per il pezzo successivo appena inizia a riprodurre:
-    la riproduzione prosegue senza attesa al cambio di segmento.
-    """
-    S.need()
-    total = S.store.project.duration()
-    if start >= total - 0.05:
-        return {"skip": True}
-
-    def work() -> None:
-        try:
-            _segment(start, duration, height)
-            S.publish({"type": "prefetch", "start": start, "state": "done"})
-        except Exception:
-            pass  # un prefetch fallito non e' un errore per l'utente
-
-    threading.Thread(target=work, daemon=True, name="prefetch").start()
-    return {"avviato": True, "start": start, "duration": duration}
+    return StreamingResponse(itertools.chain([primo], flusso), media_type="video/mp4", headers=testata)
 
 
 # --------------------------------------------------------------------------
@@ -1994,7 +2082,7 @@ def preset_apply(body: PresetBody) -> dict:
 class ChatBody(BaseModel):
     message: str
     stile: str | None = None
-    # punti del video di cui si parla: istanti, tratti, clip, aree dell'inquadratura
+    # punti del video di cui si parla: istanti, tratti, clip, punti e aree dell'inquadratura
     refs: list[dict] = []
 
 
@@ -2888,7 +2976,7 @@ def chat(body: ChatBody) -> StreamingResponse:
             args = {**args, "_voci": chat_mod.prepara_voce(store, args)}
         if name in ("preview_frame", "preview_media", "music_beats", "find_media",
                     "web_search", "web_read", "speech_times", "use_skill", "read_skill_file", "list_skills",
-                    "learn_style") \
+                    "learn_style", "list_fonts", "install_font") \
                 or name.startswith("mcp__"):
             # non toccano il progetto: niente lock (un server MCP puo' metterci minuti)
             return chat_mod.execute(store, name, args)
@@ -3116,6 +3204,7 @@ def attach(store: Store) -> None:
     nuovo = prima is not store
     S.store = store
     if nuovo:
+        S.monitor.ferma()
         _chat_del_progetto(store, in_corso=S.in_turno)
 
     def cambiato() -> None:

@@ -623,7 +623,7 @@ Non esportare mai di tua iniziativa: render_video solo se l'utente lo chiede, e
 l'editor gli chiede comunque conferma. Per le scelte che spettano all'utente
 (stile, durata, formato, se esportare) usa mcp__vedit__ask_user, che gli mostra
 le domande con le opzioni nell'editor: AskUserQuestion qui non funziona. Se l'utente ti indica dei
-riferimenti (istanti, clip, aree dell'inquadratura) le immagini relative sono file
+riferimenti (istanti, clip, punti e aree dell'inquadratura) le immagini relative sono file
 PNG che puoi aprire con Read. Rispondi breve."""
 
 

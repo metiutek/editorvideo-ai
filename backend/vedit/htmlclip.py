@@ -40,7 +40,7 @@ import time
 from pathlib import Path
 from typing import Callable, NamedTuple
 
-from . import ffmpeg
+from . import ffmpeg, fonts
 
 # Si cambia quando cambia il modo di fotografare: invalida tutta la cache.
 # 2: FFV1 al posto di qtrle.
@@ -229,7 +229,7 @@ def compose(html: str, fps: float, base_href: str | None = None) -> str:
     testa = ""
     if base_href:
         testa += f'<base href="{esc_attr(base_href)}">'
-    testa += _STILE_BASE
+    testa += _STILE_BASE + fonts.css_usati(html)
     testa += "<script>" + OROLOGIO.replace("__FPS__", repr(float(fps))) + "</script>"
 
     for pattern in (r"<head\b[^>]*>", r"<html\b[^>]*>", r"<!doctype[^>]*>"):
@@ -305,7 +305,7 @@ def _lancia(pw):
 
 def firma(html: str, base: str | None, width: int, height: int, fps: float,
           page_w: int, page_h: int, da: int, a: int) -> str:
-    blob = json.dumps([VERSIONE, html, base or "", width, height, round(fps, 6),
+    blob = json.dumps([VERSIONE, html, hashlib.sha1(fonts.css_usati(html).encode()).hexdigest(), base or "", width, height, round(fps, 6),
                        page_w, page_h, da, a])
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:20]
 

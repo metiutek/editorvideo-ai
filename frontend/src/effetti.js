@@ -8,10 +8,10 @@
 export const CATEGORIE = {
   video: [
     ['Colour', ['grade', 'color', 'exposure', 'levels', 'curves', 'whitebalance', 'autowhite', 'temperature',
-      'colorbalance', 'hue', 'hsl', 'vibrance', 'tint', 'lut', 'colormatch']],
+      'colorbalance', 'channels', 'hue', 'hsl', 'vibrance', 'tint', 'lut', 'colormatch']],
     ['Blur and sharpen', ['blur', 'sharpen', 'glow', 'motionblur']],
     ['Repair', ['denoise', 'stabilize', 'remove_object']],
-    ['Keying', ['chromakey', 'matte', 'sky_key']],
+    ['Keying', ['chromakey', 'colorkey', 'lumakey', 'matte', 'sky_key']],
     ['Transform', ['crop', 'mirror', 'tilt3d', 'lens', 'warp', 'shake']],
     ['Regions and callouts', ['mask_blur', 'mask_pixelate', 'mask_box', 'mask_outline', 'mask_spotlight']],
     ['Stylise', ['vignette', 'grain', 'pixelate', 'rgb_split', 'glitch']],

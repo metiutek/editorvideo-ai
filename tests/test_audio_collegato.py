@@ -32,6 +32,24 @@ def test_l_audio_entra_su_una_traccia_audio(s):
     assert all(not t.clips for t in s.project.tracks)
 
 
+def test_transizione_sfuma_anche_audio_separato(s):
+    a, b = [s.add_clip(s.project.media[0].id, start=t, duration=1, audio_collegato=True)
+            for t in (0, 1)]
+    _, va = s.collegate(a)[0]
+    track, vb = s.collegate(b)[0]
+    s.crossfade(a.id, b.id, 0.4, "slide_right")
+    assert va.audio.fade_out == vb.audio.fade_in == 0.4
+    assert vb.start == b.start == 0.6
+    s.set_track(track.id, locked=True)
+    with pytest.raises(ValueError, match="locked"):
+        s.crossfade(a.id, b.id, 0)
+    assert vb.start == b.start == 0.6
+    s.set_track(track.id, locked=False)
+    s.crossfade(a.id, b.id, 0)
+    assert va.audio.fade_out == vb.audio.fade_in == 0
+    assert vb.start == b.start == 1
+
+
 def test_senza_flag_l_audio_resta_dentro_il_video(s):
     s.add_clip(s.project.media[0].id)
     assert sum(len(t.clips) for t in s.project.tracks) == 1

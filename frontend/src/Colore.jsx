@@ -1,6 +1,7 @@
 import React from 'react'
 import Icon from './Icons.jsx'
 import { Effects } from './Inspector.jsx'
+import { misure } from './tela.js'
 
 /**
  * Il pannello della pagina Color: la correzione della clip scelta o, se non ce
@@ -34,7 +35,7 @@ export default function Colore({ project, clip, tutto, setTutto, effects, playhe
         )}
         <Effects key={bersaglio || 'master'} target={bersaglio} list={lista} effects={effects} solo="video"
           clipTime={tutto || !clip ? 0 : Math.max(0, playhead - clip.start)} call={call} onProva={onProva}
-          ha={{ video: true, audio: false }} />
+          canvas={misure(project)} ha={{ video: true, audio: false }} />
       </>)}
     </div>
   )

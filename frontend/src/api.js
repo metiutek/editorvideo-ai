@@ -1,18 +1,5 @@
 // Unico punto di contatto con il backend.
 
-/**
- * Altezza dei segmenti di anteprima riprodotti dal player.
- *
- * Deve stare sotto la soglia in cui il render va piu' lento della
- * riproduzione, altrimenti il pezzo successivo non e' pronto in tempo e il
- * filmato si ferma a ogni giunzione. Su un progetto pesante 540p rendeva a
- * 0,6x il tempo reale e si impuntava; 432p sta sopra il tempo reale. Il
- * fotogramma fermo resta a piena qualita' — questo vale solo per la
- * riproduzione. Prefetch e richiesta devono usare lo stesso valore, altrimenti
- * la chiave di cache cambia e il lavoro preparato si butta via.
- */
-const PREVIEW_H = 432
-
 async function req(url, options) {
   const res = await fetch(url, options)
   if (!res.ok) {
@@ -154,9 +141,39 @@ export const api = {
       signal,
     }),
 
-  prefetch: (start, duration, height = PREVIEW_H) =>
-    req(`/api/preview/prefetch?start=${start.toFixed(3)}&duration=${duration.toFixed(3)}&height=${height}`,
-      { method: 'POST' }).catch(() => null),
+  // il monitor esatto: quali pezzi servono attorno a t, e ognuno di loro (monitor.js)
+  caratteri: () => req('/api/fonts'),
+  preferenzeCaratteri: (campi) => req('/api/fonts/preferenze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(campi) }),
+  installaCarattere: (fonte) => req('/api/fonts/installa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fonte }) }),
+  caricaCarattere: (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req('/api/fonts/carica', { method: 'POST', body: fd })
+  },
+  // il suono prima e dopo un effetto, trenta secondi di timeline da `da`
+  onde: (body) => req('/api/onde', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  monitor: (t) => req(`/api/monitor?t=${t.toFixed(3)}`),
+  // `arriva` riceve i byte man mano: il server manda il pezzo mentre lo renderizza
+  pezzo: async (chiave, signal, arriva) => {
+    const r = await fetch(`/api/monitor/${chiave}`, { signal })
+    if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => null))?.detail || 'preview failed'), { status: r.status })
+    if (!r.body?.getReader) { arriva(new Uint8Array(await r.arrayBuffer())); return }
+    const lettore = r.body.getReader()
+    for (;;) {
+      const { done, value } = await lettore.read().catch((e) => {
+        if (e.name === 'AbortError') throw e
+        throw Object.assign(new Error('preview interrupted'), { status: 410, tagliato: true })
+      })
+      if (done) return
+      arriva(value)
+    }
+  },
+  // il fotogramma con una regolazione non ancora confermata
+  bozza: async (op, args, t, width = 960) => {
+    const r = await fetch('/api/frame/bozza', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, args, t, width }) })
+    if (!r.ok) throw new Error('preview failed')
+    return r.blob()
+  },
 
   // prova = {effect, clip}: il fotogramma esce come se quell'effetto fosse
   // applicato, ma il progetto non viene toccato
@@ -169,9 +186,8 @@ export const api = {
     `/api/frame?t=${t.toFixed(3)}&width=${width}&r=${revision}`
     + (prova?.effect ? `&effect=${encodeURIComponent(prova.effect)}` : '')
     + (prova?.preset ? `&preset=${encodeURIComponent(prova.preset)}` : '')
-    + ((prova?.effect || prova?.preset) && prova.clip ? `&clip=${prova.clip}` : ''),
-  previewUrl: (start, duration, revision, height = PREVIEW_H) =>
-    `/api/preview?start=${start.toFixed(3)}&duration=${duration.toFixed(3)}&height=${height}&r=${revision}`,
+    + ((prova?.effect || prova?.preset) && prova.clip ? `&clip=${prova.clip}` : '')
+    + (prova?.nodo ? `&nodo=${encodeURIComponent(prova.nodo)}` : ''),
 
   annullaRender: (id) => req(`/api/render/${id}`, { method: 'DELETE' }),
   render: (body) =>

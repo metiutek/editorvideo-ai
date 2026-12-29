@@ -107,12 +107,19 @@ backend/vedit/
   store.py       operazioni di editing + undo/redo + salvataggio atomico
   keyframes.py   keyframe -> espressioni ffmpeg
   effects.py     registro effetti: parametri, validazione, filtri
+  chiave.py      chiave che si regola da sola: misura colore e soglie dal fotogramma (Store.auto_key)
   colore.py      correzione colore: log delle camere, ruote, curve, qualificatore, finestre (LUT 3D)
   presets.py     look, catene audio, transizioni gia' tarate
   graph.py       timeline -> filter_complex
   render.py      esecuzione ffmpeg, progresso, analisi (loudness, stabilizzazione)
   interscambio.py timeline per e da altri montaggi: EDL, FCPXML, OTIO
   proxy.py       proxy, forme d'onda, miniature
+  monitor.py     il monitor esatto: timeline renderizzata a pezzi di 2 s in sottofondo (/api/monitor)
+  nodi.py        cosa esce da un nodo della pagina Effects: copia del progetto tagliata li'
+  onde.py        onda e spettro veri prima e dopo un effetto audio, con lo stesso grafo dell'export
+  spettro.py     i conti dello spettro (bande, istanti), usati da onde.py
+  fonts.py       font inclusi (font_inclusi/, con licenze), dell'utente e di sistema
+  indicazioni.py punti e riquadri indicati dall'utente sul fotogramma, per il modello
   chat.py        assistente: i suoi strumenti sono i metodi di Store
   codex.py       Codex CLI come motore della chat (login ChatGPT, solo MCP dell'editor)
   tts.py         voce dal testo (OpenAI e compatibili, ElevenLabs, Piper, sistema)
@@ -174,10 +181,41 @@ Conseguenze pratiche quando modifichi qualcosa:
 - **monitor** → la geometria sta in `frontend/src/tela.js` (funzioni pure, provate in `test-util.mjs`): pixel di
   progetto dal centro del quadro, come `transform`. `Gizmo.jsx` traduce un gesto in *una* operazione dello
   Store. `inQuadro` ripete l'ordine di disegno di `graph.build_video`: se cambia li', cambia anche qui.
-  I gesti si provano montati in `frontend/mani.mjs`;
-- **pagine** (Edit, Video, Titles, Color, Audio, Deliver) → `frontend/src/pagine.js` dice schede, cartelle
-  degli effetti, sezioni dell'inspector e tracce di ognuna. *Edit* ha tutto: una scheda nuova va messa
-  anche li', e `apriScheda` ci torna da sola quando la pagina aperta non ce l'ha;
+  I gesti si provano montati in `frontend/mani.mjs`, segni per l'assistente ed effetti audio in `indica.mjs`;
+- **regolazioni dal vivo** → mentre si trascina un comando chiama `onChange` dentro `provando` (`prova.js`):
+  `App.run` manda una bozza (`api.BOZZE`) e il progetto cambia una volta sola, al rilascio. Un cursore
+  nuovo passa da li', se no riempie l'undo;
+- **monitor esatto** → `monitor.js` attacca i pezzi di `monitor.py` in un `<video>` solo (MediaSource). Il
+  nome di un pezzo e' l'impronta di cio' che ci si vede: un campo nuovo del documento che cambia
+  l'immagine deve finire nel grafo, o il pezzo vecchio resta buono. Il server manda i byte
+  mentre ffmpeg li scrive (`Flusso`, `Monitor.segui`; di la' `Frammenti`), e finche' il pezzo sotto la testina
+  non ha un'immagine gli altri aspettano (`_urgente`). Le clip html che stanno sopra a tutto non ci sono nel
+  pezzo: `monitor.dal_vivo` le elenca e in riproduzione le muove `LivePlayer` col tempo del `<video>`. Se una
+  cosa nuova puo' stare sopra a una clip html, o cambiarla, `dal_vivo` deve saperlo;
+- **cadenze diverse** → un segmento deve dare gli stessi fotogrammi dell'export: i tempi della sorgente si
+  contano dall'inizio della clip (`graph._cadenza`) e quelli locali stanno sui fotogrammi (`_testa`), mai
+  `PTS-STARTPTS` a meta' clip. `tests/test_cadenza.py` lo controlla su fotogrammi numerati;
+- **nodi** (pagina Effects) → `nodi.js` e' la geometria pura, `Nodi.jsx` il disegno. Non e' un secondo
+  documento: un nodo e' una clip o un effetto e ogni gesto e' un'operazione dello Store. `Effect.mix` e
+  `Effect.mask` li applica `effects._solo_dove`, non il singolo effetto. La chiave `a:<clip>:<n>` di
+  `nodi.fino_a` e' la maschera in grigio (il pulsante *Matte*);
+- **chiavi** (chroma, RGB, luma) → `effects._chiave` e' la maschera comune a tutte, `chiave.misura` trova i
+  valori, `Chiave.jsx` ha i comandi e il contagocce. Dalla UI una chiave si mette con `auto_key`;
+- **miniature** → ogni effetto video, look, particella e blocco ne ha una vera in
+  `frontend/public/miniature/`: voce nuova o resa cambiata, `python scripts/miniature.py --solo <nome>`.
+  `tests/test_chiave.py` pretende che ci siano tutte. Le disegna `Tessera.jsx`;
+- **anteprime in cache** → la loro firma contiene `monitor.motore()`, cioe' il codice che disegna: un modulo
+  nuovo che cambia i pixel va aggiunto li', o dopo un aggiornamento si rivedono i fotogrammi vecchi;
+- **onde degli effetti audio** → stanno *dentro* al grafico dell'effetto, all'istante della testina: `Onde.jsx`
+  ha la richiesta (`useOnde`: prima 6 secondi attorno alla testina, poi il tratto intero) e le tele, `Eq.jsx`,
+  `Dinamica.jsx` e `GraficoEffetto.jsx` (tutti gli altri effetti) la curva sopra. `onde.js` ha i conti: mentre si
+  trascina l'uscita si calcola li', al rilascio arriva quella vera da `/api/onde`. L'istante al fotogramma e'
+  in `orologio.js`; un errore del server si mostra, mai un'attesa senza fine;
+- **pagine** (Edit, Effects, Color, Audio, Deliver) → `frontend/src/pagine.js` dice schede, cartelle
+  degli effetti, sezioni dell'inspector e tracce di ognuna. Una scheda sta solo dove serve (scope in
+  *Color*, mixer in *Audio*, copertina in *Deliver*): `apriScheda` va da sola alla pagina che ce l'ha;
+- **inspector** → schede *Video, Audio, Effects, Timing* (`SCHEDE` in `Inspector.jsx`), ognuna in una
+  schermata: cio' che si usa di rado sta in una `Sezione raro`, chiusa. Le spiegazioni vanno nei `title`;
 - **scorciatoia o comando della UI** → una voce in `frontend/src/scorciatoie.js` (tasto, guida e menu
   leggono tutti da li') e una in `esegui` di `App.jsx`; `frontend/tasti.mjs` la prova montata;
 - **cambio al grafo** → `pytest -m slow` esegue i render reali: è lì che si scoprono le

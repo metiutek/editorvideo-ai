@@ -4,7 +4,8 @@ import { FileBrowser, Modal } from './Dialogs.jsx'
 import { useFineTrascinamento } from './trascina.js'
 import Icon from './Icons.jsx'
 import { aggiungi, useMicrofono } from './microfono.js'
-import { dettaglioStrumento, fmt, vociComando } from './util.js'
+import { tempoRif } from './segni.js'
+import { dettaglioStrumento, findClip, fmt, vociComando } from './util.js'
 
 const TOOL_LABEL = {
   project_info: 'looks at the timeline', import_media: 'imports files', add_clip: 'adds a clip',
@@ -38,7 +39,11 @@ const TOOL_LABEL = {
 export function rifLabel(r, project) {
   if (r.kind === 'time') return fmt(r.t)
   if (r.kind === 'range') return `${fmt(Math.min(r.a, r.b))} → ${fmt(Math.max(r.a, r.b))}`
-  if (r.kind === 'area') return `area at ${fmt(r.t)}`
+  if (r.kind === 'point' || r.kind === 'area') {
+    if (r.nota) return r.nota
+    const c = r.elemento && findClip(project, r.id)
+    return c ? c.name || c.id : `spot at ${fmt(tempoRif(r, project))}`
+  }
   if (r.kind === 'file') return r.name
   if (r.kind === 'link') return r.name || r.url
   if (r.kind === 'folder') return r.name || r.path
@@ -49,7 +54,7 @@ export function rifLabel(r, project) {
   return '?'
 }
 
-const RIF_ICON = { time: 'orologio', range: 'taglia', area: 'riquadro', clip: 'video', file: 'graffetta', link: 'link', folder: 'cartella' }
+const RIF_ICON = { time: 'orologio', range: 'taglia', point: 'indica', area: 'indica', clip: 'video', file: 'graffetta', link: 'link', folder: 'cartella' }
 
 const URL_SOLO = /^https?:\/\/\S+$/i
 
@@ -64,7 +69,7 @@ const URL_SOLO = /^https?:\/\/\S+$/i
  */
 export default function Chat({
   available, onAvailable, onProject, setError, project, testina, seek, selected,
-  refs, setRefs, pickArea, setPickArea, stili = [], onStili, domanda, onRisposta, nuovoProgetto = 0,
+  refs, setRefs, indica, setIndica, stili = [], onStili, domanda, onRisposta, nuovoProgetto = 0,
   visibile = true, richiesta = null,
 }) {
   const [turns, setTurns] = useState([])   // {role, text, tools:[], refs}
@@ -164,8 +169,8 @@ export default function Chat({
   // una richiesta che arriva da un altro pannello (la copertina): va in coda
   // come un messaggio scritto qui, e parte appena l'assistente e' libero
   useEffect(() => {
-    if (!richiesta?.text) return
-    setCoda((c) => [...c, { text: richiesta.text, refs: richiesta.refs || [] }])
+    if (!richiesta?.text && !richiesta?.refs?.length) return
+    setCoda((c) => [...c, { text: richiesta.text || '', refs: richiesta.refs || [] }])
   }, [richiesta])
 
   // ogni progetto ha la sua chat, salvata accanto al file: aprendolo torna
@@ -208,7 +213,7 @@ export default function Chat({
   }
 
   // si puo' mandare: c'e' del testo, o lo si sta dicendo
-  const pronto = mic.stato === 'ascolta' || (mic.stato === 'fermo' && !!input.trim())
+  const pronto = mic.stato === 'ascolta' || (mic.stato === 'fermo' && (!!input.trim() || refs.some((r) => r.nota?.trim())))
   const addRef = (r) => setRefs((xs) => [...xs, r])
 
   /** Il server legge la pagina o scarica il file: qui arriva il riferimento pronto. */
@@ -254,7 +259,8 @@ export default function Chat({
     // si stava parlando: prima si finisce la frase, poi parte tutto insieme
     if (mic.stato === 'ascolta') { mic.ferma(inCoda ? 'coda' : true); return }
     const q = testo.trim()
-    if (!q) return
+    // le note scritte sui punti bastano: sono gia' la richiesta
+    if (!q && !refs.some((r) => r.nota?.trim())) return
     const cmd = /^\/(\S+)$/.exec(q)
     if (cmd && comando(cmd[1])) return
     if (busy) {
@@ -277,7 +283,7 @@ export default function Chat({
     setInput('')
     setRefs([])
     setTratto(null)
-    setPickArea(false)
+    setIndica(false)
     avvia(q, refs)
   }
 
@@ -482,7 +488,7 @@ export default function Chat({
               ))}
             </div>
             <div className="hint">
-              Point at a moment, a clip, an area of the frame, a file or a link with the buttons
+              Point at a moment, a clip, a spot in the picture, a file or a link with the buttons
               below. Every change can be undone with Ctrl+Z.
             </div>
           </div>
@@ -533,9 +539,7 @@ export default function Chat({
                   onClick={() => {
                     // link, file e cartelle non sono punti della timeline
                     if (['link', 'file', 'folder'].includes(r.kind)) return
-                    seek(r.kind === 'range' ? Math.min(r.a, r.b)
-                      : r.kind === 'clip' ? (project?.tracks.flatMap((t) => t.clips)
-                        .find((c) => c.id === r.id)?.start ?? 0) : r.t)
+                    seek(tempoRif(r, project))
                   }}>
                   <b>{j + 1}</b><span className="riftesto">{rifLabel(r, project)}</span>
                 </button>
@@ -565,10 +569,10 @@ export default function Chat({
           <button className="chip" disabled={!selected} title="The clip selected in the timeline"
             onClick={() => addRef({ kind: 'clip', id: selected })}>
             <Icon name={RIF_ICON.clip} size={13} />Clip</button>
-          <button className={`chip ${pickArea ? 'on' : ''}`} disabled={!project}
-            title="Draw a box on the frame"
-            onClick={() => setPickArea((v) => !v)}>
-            <Icon name={RIF_ICON.area} size={13} />{pickArea ? 'Draw…' : 'Area'}</button>
+          <button className={`chip ${indica ? 'on' : ''}`} disabled={!project?.duration} aria-pressed={indica}
+            title="Point at things in the picture: click a spot or draw a box, and write what to fix there (P)"
+            onClick={() => setIndica(!indica)}>
+            <Icon name={RIF_ICON.point} size={13} />Spot</button>
           <button className="chip" disabled={caricando > 0}
             title="Attach images, PDFs, text, video or audio (also by dropping them here or with Ctrl+V)"
             onClick={() => fileRef.current?.click()}>

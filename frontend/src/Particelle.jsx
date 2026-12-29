@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
 import { Modal } from './Dialogs.jsx'
 import Icon from './Icons.jsx'
+import SceltaColore from './SceltaColore.jsx'
 
 // particelle.KINDS, con il nome che si legge nel menu
 export const PARTICELLE = [['snow', 'snow'], ['rain', 'rain'], ['sparks', 'sparks'],
@@ -144,8 +145,8 @@ export function EditorParticelle({ iniziale, titolo, applica, onApplica, onClose
         <div className="particelle-colori">
           {spec.colors.map((c, i) => (
             <span key={i} className="particelle-colore">
-              <input type="color" value={c.length === 4 ? `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}` : c}
-                onChange={(e) => set('colors', spec.colors.map((x, j) => (j === i ? e.target.value : x)))} />
+              <SceltaColore piccolo value={c} nome={`Colour ${i + 1}`}
+                onChange={(n) => set('colors', spec.colors.map((x, j) => (j === i ? n : x)))} />
               {spec.colors.length > 1 && (
                 <button className="icon sm" title="Remove the colour"
                   onClick={() => set('colors', spec.colors.filter((_, j) => j !== i))}>×</button>

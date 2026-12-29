@@ -112,6 +112,8 @@ const root = W.document.getElementById('root')
 const pausa = (ms = 30) => new Promise((r) => setTimeout(r, ms))
 for (let i = 0; i < 200 && !root.querySelector('.clip'); i++) await pausa()
 
+W.HTMLMediaElement.prototype.play = async () => {} // jsdom non ce l'ha
+W.HTMLMediaElement.prototype.pause = () => {}
 const premi = async (key, m = {}, su = W.document.body) => {
   const e = new W.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true,
     ctrlKey: !!m.ctrl, shiftKey: !!m.shift, altKey: !!m.alt, repeat: !!m.repeat })
@@ -272,6 +274,32 @@ await prova('le zone di stacco si attivano solo trascinando una transizione', as
 await prova('Shift+F ferma il fotogramma sotto la testina', async () => {
   await tocca('c1'); await premi('F', { shift: true })
   return ultima('freeze_frame', (a) => a.clip_id === 'c1' && a.duration === 1)
+})
+await prova('dopo un clic su un pulsante lo spazio e\' del video, dopo Tab del pulsante', async () => {
+  const b = root.querySelector('.tabs button'); b.focus()
+  b.dispatchEvent(new W.Event('pointerdown', { bubbles: true }))
+  const clic = await premi(' ', {}, b)
+  await premi(' ', {}, b) // di nuovo in pausa
+  await premi('Tab', {}, b)
+  const tab = await premi(' ', {}, b)
+  b.dispatchEvent(new W.Event('pointerdown', { bubbles: true })); b.blur()
+  return clic.defaultPrevented && !tab.defaultPrevented
+})
+await prova('maniglie di dissolvenza: una modifica al rilascio, Esc annulla', async () => {
+  for (const [id, lato, dx] of [['c1', 0, 15], ['c6', 1, -15], ['c2', 0, 10]]) {
+    const bordo = clip(id).querySelectorAll('.fade-grip')[lato]
+    const dito = (tipo, x) => bordo.dispatchEvent(new W.PointerEvent(tipo, { bubbles: true, clientX: x, pointerId: 1 }))
+    const prima = ops.length
+    dito('pointerdown', 80)
+    dito('pointermove', 80 + dx)
+    await pausa()
+    if (ops.length !== prima || !clip(id).querySelector('.fade-time')) return false
+    if (id === 'c2') await premi('Escape', {}, bordo)
+    dito('pointerup', 80 + dx)
+    await pausa()
+  }
+  return ops.length === 2 && ops[0][0] === 'set_fades' && ops[0][1].fade_in > 0 &&
+    ops[1][0] === 'set_audio' && ops[1][1].fade_out > 0
 })
 await prova('Ctrl+Z annulla, Ctrl+Shift+Z ripete', async () => {
   await premi('z', { ctrl: true }); await premi('Z', { ctrl: true, shift: true })

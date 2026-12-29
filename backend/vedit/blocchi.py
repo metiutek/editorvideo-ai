@@ -17,6 +17,7 @@ anteprima e render mostrano lo stesso fotogramma. Il contatore e' l'unico a usar
 
 from __future__ import annotations
 
+import json
 import html as _html
 import math
 import re
@@ -37,7 +38,7 @@ body{font-family:{{font}};color:{{testo_colore}};-webkit-font-smoothing:antialia
 {{css}}
 </style></head><body>{{corpo}}</body></html>"""
 
-_FONT = "'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif"
+_FONT = "Inter,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif"
 
 
 def _colore(v: Any, nome: str) -> str:
@@ -802,4 +803,16 @@ def documento(nome: str, vars: dict | None, durata: float | None = None) -> tupl
     for k in ("font", "testo_colore"):
         doc = doc.replace("{{" + k + "}}", v[k])
     doc = doc.replace("{{durata}}", f"{d:g}")
-    return doc, d
+    # con cosa e' nato: serve a cambiarne testo e colori dopo (Store.set_block)
+    nota = json.dumps({"block": nome, "vars": vars}, ensure_ascii=False).replace("<", "\\u003c")
+    return doc.replace("</head>", f'<script type="application/json" id="vedit-blocco">{nota}</script></head>', 1), d
+
+
+def parametri(doc: str | None) -> dict | None:
+    """``{"block", "vars"}`` di un documento nato da ``documento``, o None."""
+    m = re.search(r'<script type="application/json" id="vedit-blocco">(.*?)</script>', doc or "", re.S)
+    try:
+        d = json.loads(m.group(1)) if m else None
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) and d.get("block") in BLOCCHI else None

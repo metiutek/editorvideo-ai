@@ -2,7 +2,13 @@ import React, { useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
 import { EASINGS, isKf, sampleKf } from './util.js'
 import Grade from './Grade.jsx'
-import { EqGraph, PluginFile, PluginParams } from './AudioPro.jsx'
+import SceltaColore from './SceltaColore.jsx'
+import { provando } from './prova.js'
+import { PluginFile, PluginParams } from './AudioPro.jsx'
+import { EqGraph } from './Eq.jsx'
+import Dinamica from './Dinamica.jsx'
+import GraficoEffetto from './GraficoEffetto.jsx'
+import { CHIAVI, ComandiChiave } from './Chiave.jsx'
 
 /** "mask_width" -> "Mask width": i nomi dei parametri vengono dal backend. */
 export const etichetta = (s) => (typeof s === 'string'
@@ -11,16 +17,17 @@ export const etichetta = (s) => (typeof s === 'string'
 const chiuse = () => { try { return JSON.parse(localStorage.getItem('vedit.sezioni')) || [] } catch { return [] } }
 
 /**
- * Sezione richiudibile delle proprieta'. Quelle chiuse restano chiuse anche
- * cambiando clip: chi non tocca mai la velocita' non la vede ogni volta.
+ * Sezione richiudibile delle proprieta'. Come la si lascia resta anche cambiando
+ * clip. ``raro`` parte chiusa: cio' che serve una volta ogni tanto non sta davanti.
  */
-export function Sezione({ titolo, azioni, children, className = '' }) {
-  const [aperta, setAperta] = useState(() => !chiuse().includes(titolo))
+export function Sezione({ titolo, azioni, children, className = '', raro = false }) {
+  const chiave = raro ? `${titolo}+` : titolo       // nell'elenco stanno quelle diverse da come partono
+  const [aperta, setAperta] = useState(() => chiuse().includes(chiave) === raro)
   const commuta = () => {
     const x = !aperta
     setAperta(x)
     try {
-      localStorage.setItem('vedit.sezioni', JSON.stringify(x ? chiuse().filter((t) => t !== titolo) : [...chiuse(), titolo]))
+      localStorage.setItem('vedit.sezioni', JSON.stringify(x !== raro ? chiuse().filter((t) => t !== chiave) : [...chiuse(), chiave]))
     } catch { /* solo questa sessione */ }
   }
   return (
@@ -68,7 +75,7 @@ export function Row({ label, children, extra, onReset, modificato, title }) {
  * o cancellare una cifra per correggerla, perche' il valore tornava indietro.
  * Si conferma uscendo dal campo o con Invio, si annulla con Esc.
  */
-export function Num({ value, onChange, min, max, step = 0.01, disabled }) {
+export function Num({ value, onChange, min, max, step = 0.01, disabled, senzaFrecce = false }) {
   const [bozza, setBozza] = useState(null)      // testo in scrittura, null = non attivo
   const inputRef = useRef(null)
   const mostrato = bozza ?? String(round(value))
@@ -81,43 +88,75 @@ export function Num({ value, onChange, min, max, step = 0.01, disabled }) {
 
   const conferma = () => {
     if (bozza === null) return
-    const v = parseFloat(bozza)
+    const v = Number(bozza.replace(',', '.'))
     setBozza(null)
-    if (!Number.isNaN(v) && Math.abs(v - value) > 1e-9) onChange(round(limita(v)))
+    if (bozza.trim() && Number.isFinite(v) && Math.abs(v - value) > 1e-9) onChange(round(limita(v)))
   }
 
   /** Le frecce agiscono sul valore vero, anche se c'e' una bozza a metа'. */
-  const passo = (segno) => {
-    const base = bozza !== null && !Number.isNaN(parseFloat(bozza)) ? parseFloat(bozza) : Number(value) || 0
+  const passo = (segno, base = parseFloat(bozza?.replace(',', '.') ?? value)) => {
     setBozza(null)
-    onChange(round(limita(base + segno * step)))
+    const v = round(limita((Number.isFinite(base) ? base : Number(value) || 0) + segno * step))
+    onChange(v)
+    return v
   }
 
   // ripetizione tenendo premuto, come nei campi numerici di sistema
   const ripeti = (segno) => {
-    passo(segno)
+    let corrente = passo(segno)
     let via = setTimeout(function corri() {
-      passo(segno)
+      corrente = passo(segno, corrente)
       via = setTimeout(corri, 60)
     }, 400)
-    const stop = () => { clearTimeout(via); window.removeEventListener('pointerup', stop) }
-    window.addEventListener('pointerup', stop)
+    const eventi = ['pointerup', 'pointercancel', 'blur']
+    const stop = () => { clearTimeout(via); eventi.forEach(k => window.removeEventListener(k, stop)) }
+    eventi.forEach(k => window.addEventListener(k, stop))
+  }
+
+  // trascinando di lato sul numero lo si regola, come nei programmi di montaggio;
+  // un clic fermo ci scrive dentro. Shift = passi grandi, Alt = fini
+  const [mano, setMano] = useState(null)
+  const afferra = (e) => {
+    if (disabled || e.button !== 0 || document.activeElement === e.currentTarget) return
+    e.preventDefault()
+    const el = e.currentTarget
+    const x0 = e.clientX
+    const base = Number(value) || 0
+    let ultimo = null
+    const muovi = (ev) => {
+      const dx = ev.clientX - x0
+      if (ultimo === null && Math.abs(dx) < 3) return
+      const v = round(limita(base + Math.round(dx / 2) * step * (ev.shiftKey ? 10 : ev.altKey ? 0.1 : 1)))
+      if (v === ultimo) return
+      ultimo = v
+      setMano(v)
+      provando(() => onChange(v))
+    }
+    const lascia = () => {
+      window.removeEventListener('pointermove', muovi)
+      window.removeEventListener('pointerup', lascia)
+      setMano(null)
+      if (ultimo === null) { el.focus(); el.select() } else onChange(ultimo)
+    }
+    window.addEventListener('pointermove', muovi)
+    window.addEventListener('pointerup', lascia)
   }
 
   return (
     <div className="num">
       <input
-        ref={inputRef} type="text" inputMode="decimal" value={mostrato} disabled={disabled}
+        ref={inputRef} type="text" inputMode="decimal" value={mano ?? mostrato} disabled={disabled}
+        onPointerDown={afferra} title={disabled ? undefined : 'Drag sideways to adjust, click to type'}
         onChange={(e) => setBozza(e.target.value)}
         onBlur={conferma}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') { conferma(); e.target.blur() }
-          else if (e.key === 'Escape') { setBozza(null); e.target.blur() }
+          if (e.key === 'Enter') e.target.blur()
+          else if (e.key === 'Escape') { e.stopPropagation(); setBozza(null); inputRef.current.select() }
           else if (e.key === 'ArrowUp') { e.preventDefault(); passo(1) }
           else if (e.key === 'ArrowDown') { e.preventDefault(); passo(-1) }
         }}
       />
-      <div className="numfrecce">
+      {!senzaFrecce && <div className="numfrecce">
         <button tabIndex={-1} disabled={disabled} title="Increase"
           onPointerDown={(e) => { e.preventDefault(); ripeti(1) }}>
           <Icon name="su" size={10} />
@@ -126,7 +165,46 @@ export function Num({ value, onChange, min, max, step = 0.01, disabled }) {
           onPointerDown={(e) => { e.preventDefault(); ripeti(-1) }}>
           <Icon name="giu" size={10} />
         </button>
-      </div>
+      </div>}
+    </div>
+  )
+}
+
+/** Frequenze e simili: la meta' del cursore deve stare a meta' della scala che si sente. */
+const logaritmico = (min, max) => min > 0 && max / min >= 100
+
+/**
+ * Cursore con il suo valore accanto. Mentre lo si trascina il monitor mostra
+ * gia' il risultato vero (prova.js); la modifica si scrive una volta, al rilascio.
+ * ``limiti`` [min, max] sono quelli del numero, quando la corsa utile e' piu' corta.
+ */
+export function Scorri({ value, onChange, min, max, step = 0.01, nome, base, limiti = [min, max] }) {
+  const [bozza, setBozza] = useState(null)
+  const log = logaritmico(min, max)
+  const v = bozza ?? value
+  const a = (x) => (log ? Math.log(x / min) / Math.log(max / min) : (x - min) / (max - min))
+  const da = (k) => {
+    const x = log ? min * (max / min) ** k : min + k * (max - min)
+    return round(Math.max(min, Math.min(max, Math.round(x / step) * step)))
+  }
+  const muovi = (e) => {
+    const n = da(+e.target.value)
+    if (n === v) return
+    setBozza(n)
+    provando(() => onChange(n))
+  }
+  const manda = () => { if (bozza !== null) { setBozza(null); if (bozza !== value) onChange(bozza) } }
+  const k = Math.max(0, Math.min(1, a(v)))
+  // la parte colorata parte dallo zero, se la scala ce l'ha in mezzo
+  const zero = min < 0 && max > 0 ? a(0) : 0
+  return (
+    <div className="scorri">
+      <input type="range" aria-label={nome} min={0} max={1} step={0.0005} value={k}
+        style={{ '--da': `${Math.min(zero, k) * 100}%`, '--a': `${Math.max(zero, k) * 100}%` }}
+        onChange={muovi} onPointerUp={manda} onKeyUp={manda} onBlur={manda}
+        title={base != null ? 'Double-click to reset' : undefined}
+        onDoubleClick={() => { if (base != null) { setBozza(null); onChange(base) } }} />
+      <Num value={v} onChange={onChange} min={limiti[0]} max={limiti[1]} step={step} senzaFrecce />
     </div>
   )
 }
@@ -156,8 +234,8 @@ export function Text({ value, onChange, placeholder }) {
       onChange={(e) => setBozza(e.target.value)}
       onBlur={conferma}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') { conferma(); e.target.blur() }
-        else if (e.key === 'Escape') { setBozza(null); e.target.blur() }
+        if (e.key === 'Enter') e.target.blur()
+        else if (e.key === 'Escape') { e.stopPropagation(); setBozza(null) }
       }}
     />
   )
@@ -176,7 +254,7 @@ export function Select({ value, onChange, options }) {
  * ``clipTime`` e' il tempo della testina relativo all'inizio della clip:
  * e' il riferimento dei keyframe, esattamente come nel backend.
  */
-export function Anim({ label, title, value, onChange, min, max, step, animatable, clipTime = 0, def }) {
+export function Anim({ label, title, value, onChange, min, max, step, animatable, clipTime = 0, def, corsa = min != null && max != null ? [min, max] : null }) {
   const animated = isKf(value)
   const current = animated ? sampleKf(value, clipTime) : (Number(value) || 0)
   // "modificato" guarda il valore vero, non quello campionato: un parametro
@@ -193,10 +271,11 @@ export function Anim({ label, title, value, onChange, min, max, step, animatable
     onChange({ kf })
   }
 
-  const addKey = () => {
+  const addKey = (v = current) => {
     const t = round(clipTime)
-    const kf = value.kf.filter((k) => Math.abs(k.t - t) > 1e-3)
-    kf.push({ t, v: round(current), ease: 'linear' })
+    const c = value.kf.find((k) => Math.abs(k.t - t) <= 1e-3)
+    const kf = value.kf.filter((k) => k !== c)
+    kf.push({ ease: 'linear', ...c, t, v: round(v) })
     kf.sort((a, b) => a.t - b.t)
     onChange({ kf })
   }
@@ -214,9 +293,11 @@ export function Anim({ label, title, value, onChange, min, max, step, animatable
           </button>
         )}
       >
-        {animated
-          ? <input value={`${round(current)} (animated)`} readOnly />
-          : <Num value={current} onChange={onChange} min={min} max={max} step={step} />}
+        {/* animato: muovere il comando mette un keyframe alla testina */}
+        {corsa
+          ? <Scorri nome={etichetta(label)} value={round(current)} onChange={animated ? addKey : onChange}
+              min={corsa[0]} max={corsa[1]} limiti={[min, max]} step={step} base={animated ? undefined : def} />
+          : <Num value={current} onChange={animated ? addKey : onChange} min={min} max={max} step={step} />}
       </Row>
 
       {animated && (
@@ -238,7 +319,7 @@ export function Anim({ label, title, value, onChange, min, max, step, animatable
               </button>
             </div>
           ))}
-          <button style={{ width: '100%', height: 22, fontSize: 11 }} onClick={addKey}>
+          <button style={{ width: '100%', height: 22, fontSize: 11 }} onClick={() => addKey()}>
             <Icon name="piu" size={12} />Keyframe at the playhead
           </button>
         </div>
@@ -247,14 +328,75 @@ export function Anim({ label, title, value, onChange, min, max, step, animatable
   )
 }
 
+/** Le famiglie di colori di "hsl" (effects._COLORI): si sceglie il colore, non la parola. */
+const FAMIGLIE = { rossi: ['Reds', '#e5484d'], gialli: ['Yellows', '#f2c94c'], verdi: ['Greens', '#4caf50'],
+  ciano: ['Cyans', '#35c4cf'], blu: ['Blues', '#3b7ddd'], magenta: ['Magentas', '#d64fc4'],
+  tutti: ['Every colour', 'conic-gradient(#e5484d, #f2c94c, #4caf50, #35c4cf, #3b7ddd, #d64fc4, #e5484d)'] }
+
+const RIFINITURE = ['clean_black', 'clean_white', 'shrink', 'soften', 'despill', 'despill_amount']
+
+const DINAMICI = ['compressor', 'gate', 'limiter']
+
+/** Gli effetti audio che si capiscono meglio da un grafico che da una fila di numeri. */
+function graficoAudio(nome, val, onChange, onda, tutti) {
+  const eq = (bands, scrivi, fisse) => (
+    <EqGraph bands={bands} onda={onda} fisse={fisse} pronti={false} onChange={(b) => onChange(scrivi(b))} />
+  )
+  // stesse frequenze dei filtri di effects._a_eq3
+  if (nome === 'eq3') {
+    return { copre: ['bass', 'mid', 'treble'], vista: eq([
+      { type: 'lowshelf', freq: 110, gain: Number(val('bass')) || 0, q: 0.7 }, { type: 'peak', freq: 1000, gain: Number(val('mid')) || 0, q: 0.7 },
+      { type: 'highshelf', freq: 8000, gain: Number(val('treble')) || 0, q: 0.7 },
+    ], (b) => ({ bass: b[0].gain, mid: b[1].gain, treble: b[2].gain }), true) }
+  }
+  if (DINAMICI.includes(nome)) {
+    const copre = nome === 'limiter' ? ['limit'] : ['threshold', 'ratio']
+    return { copre, vista: <Dinamica tipo={nome} params={Object.fromEntries(tutti.map((p) => [p.name, val(p.name)]))} onChange={onChange} {...onda} /> }
+  }
+  // tutti gli altri: il suono prima e dopo. Dei plugin no, li calcola un altro programma
+  if (onda && nome && nome !== 'vst' && nome !== 'eqparam') {
+    return { copre: [], vista: <GraficoEffetto nome={nome} val={val} params={tutti} onChange={onChange} onda={onda} /> }
+  }
+  return null
+}
+
+/** Il passo di un parametro: fine sulle scale corte e su chi parte da un valore con la virgola. */
+const passoDi = (p) => {
+  if (['steps', 'frames', 'gauss'].includes(p.name)) return 1
+  const span = p.max == null ? Infinity : p.max - (p.min ?? 0)
+  if (span <= 0.5) return 0.001
+  if (span <= 10) return 0.01
+  return span <= 50 || !Number.isInteger(p.default) ? 0.1 : 1
+}
+
 /** Controlli di un effetto, generati dal catalogo del backend. */
-export function EffectParams({ spec, params, onChange, clipTime }) {
+export function EffectParams({ spec, params, onChange, clipTime, onda = null, chiave = null }) {
+  if (CHIAVI.includes(spec.name)) {
+    // prima cosa togliere e quanto; il bordo si rifinisce dopo, e solo se serve
+    const bordo = spec.params.filter((p) => RIFINITURE.includes(p.name))
+    const parte = (l) => <EffectParams spec={{ ...spec, name: '', params: l }} params={params} onChange={onChange} clipTime={clipTime} />
+    return (<>
+      {chiave && <ComandiChiave stato={chiave} />}
+      {parte(spec.params.filter((p) => !bordo.includes(p)))}
+      <details className="dosaggio"><summary>Refine the edge</summary>{parte(bordo)}</details>
+    </>)
+  }
+  const val = (n) => params?.[n] ?? spec.params.find((p) => p.name === n)?.default
+  const grafico = graficoAudio(spec.name, val, onChange, onda, spec.params)
+  if (grafico) {
+    const altri = spec.params.filter((p) => !grafico.copre.includes(p.name))
+    return (<>
+      {grafico.vista}
+      {altri.length > 0 && <EffectParams spec={{ ...spec, name: '', params: altri }} params={params} onChange={onChange} clipTime={clipTime} />}
+    </>)
+  }
   if (spec.name === 'grade') return <Grade spec={spec} params={params} onChange={onChange} clipTime={clipTime} />
-  return spec.params.map((p) => {
+  const righe = spec.params.map((p) => {
     const value = params?.[p.name] ?? p.default
     const set = (v) => onChange({ [p.name]: v })
     // editor dedicati: il grafico dell'equalizzatore e il pannello del plugin
-    if (p.type === 'bands') return <EqGraph key={p.name} bands={value} onChange={set} />
+    if (p.type === 'bands') return <EqGraph key={p.name} bands={value} onChange={set} onda={onda}
+      guadagno={Number(onda?.prova?.output ?? val('output')) || 0} />
     if (p.type === 'dict' && spec.name === 'vst') {
       return <PluginParams key={p.name} file={params?.file} values={value} onChange={set} />
     }
@@ -265,16 +407,28 @@ export function EffectParams({ spec, params, onChange, clipTime }) {
     // per rimetterlo non ha bisogno di una tabella a parte
     const reset = { onReset: () => set(p.default), modificato: value !== p.default }
     if (p.type === 'bool') return <Row key={p.name} label={p.name} {...reset}><Check value={value} onChange={set} /></Row>
+    if (p.type === 'color') return <Row key={p.name} label={p.name} {...reset}><SceltaColore value={value} nome={etichetta(p.name)} onChange={set} /></Row>
+    if (p.type === 'enum' && p.choices.every((c) => FAMIGLIE[c])) {
+      return (
+        <Row key={p.name} label={p.name} {...reset}>
+          <span className="tinte">{p.choices.map((c) => (
+            <button key={c} type="button" title={FAMIGLIE[c][0]} aria-label={FAMIGLIE[c][0]} aria-pressed={value === c}
+              className={value === c ? 'on' : ''} style={{ background: FAMIGLIE[c][1] }} onClick={() => set(c)} />
+          ))}</span>
+        </Row>
+      )
+    }
     if (p.type === 'enum') return <Row key={p.name} label={p.name} {...reset}><Select value={value} onChange={set} options={p.choices} /></Row>
-    if (p.type === 'string' || p.type === 'color' || p.type === 'file') {
+    if (p.type === 'string' || p.type === 'file') {
       return <Row key={p.name} label={p.name} {...reset}><Text value={value} onChange={set} placeholder={p.desc} /></Row>
     }
     return (
-      <Anim key={p.name} label={p.name} value={value} onChange={set} clipTime={clipTime}
+      <Anim key={p.name} label={p.name} title={p.desc} value={value} onChange={set} clipTime={clipTime}
         min={p.min} max={p.max} animatable={p.animatable} def={p.default}
-        step={p.max != null && p.max <= 4 ? 0.05 : 1} />
+        step={passoDi(p)} />
     )
   })
+  return righe
 }
 
 const round = (v) => Math.round((Number(v) || 0) * 1000) / 1000

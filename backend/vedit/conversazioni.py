@@ -127,7 +127,9 @@ def testo(vista: list[dict], limite: int = 8000) -> str:
     righe: list[str] = []
     for t in vista:
         if t.get("role") == "user":
-            righe.append(f"Utente: {t.get('text', '')}")
+            # le note scritte sul fotogramma sono parte di cio' che ha chiesto
+            note = [str(r["nota"]) for r in t.get("refs") or [] if r.get("nota")]
+            righe.append("Utente: " + " / ".join(x for x in [t.get("text", ""), *note] if x))
         else:
             passi = ", ".join(x.get("name", "") for x in t.get("tools") or []
                               if not x.get("utente"))

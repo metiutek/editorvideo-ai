@@ -4,6 +4,82 @@ Le voci più recenti stanno in cima.
 
 ## Non rilasciato
 
+### Il play parte subito, ed e' quello vero
+
+- **Le grafiche HTML girano in tempo reale** sul video esatto. Prima il monitor doveva fotografarle, 24-42
+  secondi di lavoro ogni due di video: un video fatto di grafiche non partiva mai. Ora la pagina la disegna il
+  browser, con lo stesso motore dell'export, sopra al render di cio' che ha sotto. Se ha sopra un titolo, un
+  effetto o una fusione, quel tratto resta fotografato.
+- **Con effetti pesanti il play dopo una modifica parte di solito in 0,3-0,9 s** (erano 1,4-2,4): un pezzo si guarda
+  mentre nasce, e quello sotto la testina ha la macchina per se'. Se la macchina non sta dietro si aspetta una
+  volta sola, non a singhiozzo.
+- **Corretto: il fotogramma da fermi era quello accanto** all'export con girato a 24 o 25 fps in un progetto a
+  30, o con clip accelerate; lo stesso difetto spostava i fotogrammi nei tratti che cominciano a meta' clip.
+- **Corretto: cambiando progetto** il monitor finiva prima di fotografare quello vecchio.
+
+### Il suono dentro ai grafici
+
+- **Ogni effetto audio mostra il suono nel suo grafico, all'istante della testina**: in grigio cio' che entra,
+  in colore cio' che esce, a ogni fotogramma mentre si riproduce. Equalizzatori e tagli hanno lo spettro
+  dietro alla curva; compressore, gate e limiter l'onda sulla stessa scala in dB, con la soglia da tirare;
+  gli altri scelgono fra *Spectrum* e *Wave*, e le frequenze (de-esser, multibanda, tagli) si spostano sul
+  grafico. Funziona anche sugli effetti di traccia e del master. Restano fuori i plugin VST.
+- **Compare subito**: si chiede prima il pezzo attorno alla testina, poi il resto. Prima
+  l'equalizzatore aspettava lo spettro di tutta la clip.
+- **Corretto: "Reading the sound…" restava per sempre** se il suono non arrivava, per esempio con un editor
+  avviato prima di un aggiornamento. Ora il pannello dice cosa fare.
+
+### Pannelli semplici, chiave vera
+
+- **Inspector rifatto**: quattro schede con icona (*Video, Audio, Effects, Timing*), ognuna in una
+  schermata. Cursori al posto dei numeri, pulsanti con la figura al posto dei menu, un effetto aperto alla
+  volta, cio' che si usa di rado chiuso.
+- **Gli effetti si scelgono guardandoli**: 120 miniature vere, fatte dal motore di vedit, per effetti,
+  look, particelle e grafiche (`scripts/miniature.py`). Una cartella alla volta al posto dell'albero.
+- **Meno schede**: scope solo in *Color*, mixer in *Audio*, copertina in *Deliver*. Via i paragrafi di
+  spiegazioni, e il volume dalle tracce che non suonano.
+- **Chiave**: accanto al chroma key ci sono *Colour key (RGB)*, *Luma key* e *RGB channels*. Si regolano da
+  sole misurando il fondale; contagocce sul monitor, maschera da guardare, bordo da rifinire. `auto_key`
+  anche da MCP e dalla chat.
+- **Corretto: il glow tingeva di magenta** tutta l'immagine: la fusione avveniva in YUV, ora in RGB.
+- **Corretto: togliendo un colore indicato** il chroma key portava via anche la pelle, e il
+  "despill" cambiava tinta quando il fondale non era verde ne' blu.
+- **Corretto: dopo un aggiornamento** le anteprime in cache restavano quelle del motore vecchio.
+
+### Un clic, le onde vere, gli effetti a nodi
+
+- **Un clic applica.** Effetti, look, transizioni, titoli, particelle: si clicca la voce e sta sulla clip.
+  Niente piu' *Apply* ne' doppio clic; passandoci sopra si vede prima sul monitor. I campi di una
+  grafica si riempiono dopo, nell'inspector (`set_block`, anche da MCP e dalla chat).
+- **Le onde del suono vero dietro agli effetti audio.** Compressore, gate, limiter e gli altri mostrano
+  l'onda che entra e quella che esce, che scorrono con la riproduzione. Soglia e rapporto si tirano sulla
+  curva o sull'onda, e l'onda cambia sotto il dito. A gesto finito e' quella calcolata da ffmpeg.
+- **La pagina *Effects* e' a nodi**: sorgenti, effetti, posizione, fusioni e uscita come nodi collegati,
+  ognuno col suo fotogramma vero. Si aggiunge un effetto sul filo, si trascina un nodo per cambiare
+  l'ordine o passarlo a un'altra clip, `V` manda sul monitor cio' che esce dal nodo, `Shift+Spazio`
+  aggiunge. Il pulsante *Timeline* riporta le tracce.
+- **Ogni effetto video ha *mix* e *maschera***: quanto se ne vede e dove (ellisse o riquadro, bordo
+  sfumato, inverso, animabile), con la forma da tirare sul monitor. `add_effect(mask=)`,
+  `update_effect(mask=, mix=)`; `move_effect(to_clip=)` sposta un effetto su un'altra clip.
+
+### Si vede quello che uscira'
+
+- **Il monitor mostra di serie il render vero**, fluido. La timeline si prepara in sottofondo a pezzi di
+  due secondi con lo stesso grafo dell'export, a partire dalla testina; una modifica rifa' solo i pezzi
+  che tocca. La riga verde sul righello dice cosa e' pronto.
+- **I cursori si vedono mentre si muovono**, e il progetto cambia una volta sola, al rilascio.
+- **Equalizzatore da guardare**: lo spettro della clip dietro alla curva, i punti si trascinano.
+- **32 famiglie di font incluse** (licenze OFL e Apache, in `font_inclusi/licenze`), per categoria, con
+  anteprima sul titolo, preferiti e font propri; il progetto si apre uguale su un altro computer.
+  Stili di testo pronti. `list_fonts`, `install_font`.
+- **Il colore si sceglie da una tavolozza**, non scrivendone il nome.
+
+### Indicare le cose all'assistente
+
+- **Point out**: si toccano punti o si disegnano riquadri dentro l'inquadratura e si dice cosa
+  sistemare. Il modello riceve il fotogramma coi segni numerati, l'ingrandimento di ognuno e la clip.
+- **Ask** accanto a cio' che e' selezionato sul monitor: la domanda parte da quell'elemento.
+
 ### Impara da chi monta, e si parla a voce
 
 - **Microfono nella chat**: si preme, si parla, si preme di nuovo e il testo sta nella casella; con
@@ -29,6 +105,9 @@ Le voci più recenti stanno in cima.
 
 ### Bug corretti
 
+- **Colori sbagliati nel fotogramma esatto**: il JPEG dell'anteprima usava la matrice BT.601 su
+  immagini BT.709.
+- **Spazio dopo un clic** su un pulsante ripremeva il pulsante invece di far partire il video.
 - **Dividere una clip animata** faceva ripartire l'animazione da capo nella seconda meta', con un salto
   sul taglio: ora i keyframe continuano da dove erano.
 - **Certificati di sistema scaduti** (capita su Windows): il modello per riconoscere i soggetti, ffmpeg,
@@ -47,8 +126,8 @@ Le voci più recenti stanno in cima.
 - **Marker visibili**: bandierine colorate con la nota sul righello e una riga lungo la timeline; si
   trascinano, hanno colore e durata, e un elenco nella scheda *Markers*. `M` su un marker ne apre la
   nota. `marker` (MCP) accetta `color`.
-- **Pagine** in fondo alla finestra: *Edit* (tutto), *Video*, *Titles*, *Color*, *Audio*, *Deliver*,
-  ognuna solo con gli strumenti e le tracce di quel lavoro (`Alt+1` … `Alt+6`).
+- **Pagine** in fondo alla finestra: *Edit* (tutto), *Effects*, *Color*, *Audio*, *Deliver*,
+  ognuna solo con gli strumenti e le tracce di quel lavoro (`Alt+1` … `Alt+5`).
 - Il testo dell'anteprima dal vivo usa lo stesso carattere del render: prima era piu' grosso del vero.
 - Il nome di un titolo in timeline segue il testo, finche' non lo si cambia a mano.
 
@@ -65,8 +144,7 @@ Le voci più recenti stanno in cima.
 - **Barra dei menu** (File, Edit, Clip, Insert, View, Help) con le scorciatoie accanto, al posto della
   fila di pulsanti; barra degli strumenti sopra la timeline e barra di stato in fondo.
 - **Browser degli effetti**: effetti, look, transizioni, titoli, particelle e audio in un albero solo,
-  divisi per lavoro da fare e con la ricerca. Clic per guardare, doppio clic, *Apply* o
-  trascinamento sulla clip per applicare. Prima gli effetti stavano solo nelle proprieta', a riquadri.
+  divisi per lavoro da fare e con la ricerca. Un clic applica, oppure si trascina sulla clip. Prima gli effetti stavano solo nelle proprieta', a riquadri.
 - **Inspector** a sezioni richiudibili che ricordano se erano chiuse; "Add effect" con la ricerca.
 - **Aspetto**: grigi neutri che non falsano il colore del video, un accento solo, carattere di sistema
   (niente piu' font da Google), timecode HH:MM:SS:FF, schermata iniziale con l'elenco dei progetti.

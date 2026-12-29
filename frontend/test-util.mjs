@@ -4,7 +4,10 @@
  *   node test-util.mjs
  */
 import * as tela from './src/tela.js'
-import { PAGINE, SCHEDE, corsie, pagina } from './src/pagine.js'
+import { dopoDi, filoVicino, grafo, mascheraNuova, mossa } from './src/nodi.js'
+import { altezza, colonnaA, copre, decodifica, dinamica, freqBanda, livelliDa, picco, simula } from './src/onde.js'
+import { segnaTempo, tempoOra } from './src/orologio.js'
+import { PAGINE, SCHEDE, corsie, pagina, paginaDi } from './src/pagine.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { CATEGORIE, corrisponde, perCategoria } from './src/effetti.js'
@@ -12,7 +15,10 @@ import { leggiTrascinati } from './src/trascina.js'
 import { BLOCCO, PEZZO, caricaTrascinati, importaPercorsi, mandaFile } from './src/caricamento.js'
 import { COMANDI, combinazione, comandoDi, daDividere, leggibile, sottoTestina, staScrivendo, tagli, vicino } from './src/scorciatoie.js'
 import { IN_PARALLELO, _azzera, chiedi } from './src/mediaAssets.js'
-import { dettaglioStrumento, impronta, rispostaEq, isKf, sampleKf, natura, mostraEsatto, conRitocco,
+import { Frammenti, Pellicola, daAttaccare, daTogliere, mezzo, nuovaMappa, unisci, viveA, viveFra } from './src/monitor.js'
+import { inProva, provando, ritoccoDi } from './src/prova.js'
+import { famigliaDi, stileDi, vestito } from './src/caratteri.js'
+import { dettaglioStrumento, impronta, rispostaEq, isKf, sampleKf, natura, conRitocco,
   dimensioni, formatoDi, vociComando, curvaMorbida, daRuota, aRuota, timecode } from './src/util.js'
 
 let ok = 0
@@ -50,19 +56,80 @@ test('testo in scrittura: la bozza va sopra al documento solo nella sua clip', (
   assert.equal(v.tracks[0], p.tracks[0])
 })
 
-test('diretta: fotogramma esatto da fermi dove il browser non basta', () => {
-  const base = { diretta: true, prova: null, approssimato: true, playing: false, url: 'f.jpg', pending: false }
-  assert.equal(mostraEsatto(base), true)
-  // in riproduzione resta la diretta: il fotogramma esatto sarebbe fermo
-  assert.equal(mostraEsatto({ ...base, playing: true }), false)
-  // mentre arriva quello nuovo non si mostra il vecchio, che e' di un altro istante
-  assert.equal(mostraEsatto({ ...base, pending: true }), false)
-  // il browser rifa' tutto: niente da sostituire
-  assert.equal(mostraEsatto({ ...base, approssimato: false }), false)
-  // in fedele e durante la prova di un effetto il monitor mostra gia' il fotogramma
-  assert.equal(mostraEsatto({ ...base, diretta: false }), false)
-  assert.equal(mostraEsatto({ ...base, prova: { label: 'glow' } }), false)
-  assert.equal(mostraEsatto({ ...base, url: null }), false)
+test('monitor esatto: un pezzo letto a bocconi torna intero, frammento per frammento', () => {
+  const scatola = (tipo, n) => { const b = new Uint8Array(8 + n).fill(7); new DataView(b.buffer).setUint32(0, b.length); [...tipo].forEach((c, i) => { b[4 + i] = c.charCodeAt(0) }); return [...b] }
+  const testa = [...scatola('ftyp', 4), ...scatola('moov', 30)]
+  const uno = [...scatola('moof', 10), ...scatola('mdat', 50)]
+  const due = [...scatola('moof', 12), ...scatola('mdat', 20)]
+  const tutto = [...testa, ...uno, ...due, ...scatola('mfra', 9)]
+  for (const passo of [1, 7, 64, 1000]) {
+    const f = new Frammenti()
+    const usciti = []
+    for (let i = 0; i < tutto.length; i += passo) { const x = f.leggi(new Uint8Array(tutto.slice(i, i + passo))); if (x) usciti.push([...x]) }
+    assert.deepEqual(usciti.flatMap((x) => x.slice(testa.length)), [...uno, ...due], `a passi di ${passo}`)
+    assert.ok(usciti.every((x) => x.slice(0, testa.length).join() === testa.join()), 'ognuno si attacca da solo')
+  }
+})
+
+test('monitor esatto: si parte coi secondi arrivati, non coi pezzi interi', () => {
+  const p = Object.create(Pellicola.prototype)
+  p.mappa = { video: [[0, 0, 2, 'v0'], [1, 2, 4, 'v1']], audio: [[0, 0, 4, 'a0']] }
+  p.tenuti = { video: new Map([[0, { chiave: 'v0', fino: 0.5 }]]), audio: new Map([[0, { chiave: 'a0', fino: 4 }]]) }
+  assert.ok(Math.abs(p.scorta(0.1) - 0.4) < 1e-9)
+  assert.equal(p.coperto(1), false)
+  p.tenuti.video.set(0, { chiave: 'v0', fino: 2 }).set(1, { chiave: 'v1', fino: 3 })
+  assert.equal(p.scorta(0), 3)
+  p.tenuti.video.set(1, { chiave: 'vecchia', fino: 4 })
+  assert.equal(p.scorta(0), 2, 'una versione superata non conta')
+})
+
+test('monitor esatto: le grafiche dal vivo valgono solo nei pezzi che lo dicono', () => {
+  nuovaMappa({ revision: 1, video: [[0, 0, 2, 'a', 1], [1, 2, 4, 'b', 1]], audio: [], dal_vivo: { 1: ['h1'] } })
+  assert.deepEqual([viveA(1), viveA(2), viveA(9)], [[], ['h1'], []])
+  assert.deepEqual([...viveFra(0, 3)], ['h1'])
+  nuovaMappa(null)
+  assert.deepEqual(viveA(2), [])
+})
+
+test('monitor esatto: si attacca prima cio\' che si guarda, e solo cio\' che e\' cambiato', () => {
+  const pezzi = Array.from({ length: 40 }, (_, i) => [i, i * 2, i * 2 + 2, `k${i}`])
+  const pronte = new Set(pezzi.map((p) => p[3]))
+  const primi = daAttaccare(pezzi, new Map(), pronte, 21).map((p) => p[0])
+  assert.deepEqual(primi.slice(0, 3), [10, 11, 12])
+  assert.ok(!primi.includes(35), 'troppo avanti')
+  // Senza eventi websocket il decoder ha comunque margine prima della giunta.
+  assert.deepEqual(daAttaccare(pezzi, new Map(), new Set(), 21).map((p) => p[0]), [10, 11, 12])
+  assert.equal(daAttaccare([[1, 10, 20, 'a']], new Map(), new Set(), 9.75).length, 1)
+  const tenuti = new Map([[10, { chiave: 'k10', a: 20, b: 22 }], [11, { chiave: 'vecchio', a: 22, b: 24 }], [0, { chiave: 'k0', a: 0, b: 2 }]])
+  assert.ok(!daAttaccare(pezzi, tenuti, pronte, 21).some((p) => p[0] === 10))
+  assert.deepEqual(daTogliere(pezzi, tenuti, 21), [11])
+  assert.deepEqual(daTogliere(pezzi, tenuti, 70).sort(), [0, 10, 11], 'lontani: il browser non tiene tutto')
+  assert.deepEqual(unisci(pezzi, new Set(['k0', 'k1', 'k5'])), [[0, 4], [10, 12]])
+  assert.ok(Math.abs(mezzo(1, 25) - 1.02) < 1e-9)
+})
+
+test('regolazioni in prova: si vedono e non restano accese', () => {
+  assert.equal(inProva(), false)
+  assert.equal(provando(() => inProva()), true)
+  assert.throws(() => provando(() => { throw new Error('x') }))
+  assert.equal(inProva(), false, 'un errore non lascia la prova attiva')
+  assert.deepEqual(ritoccoDi({ op: 'set_transform', args: { clip_id: 'c', x: 5 } }), { id: 'c', transform: { x: 5 } })
+  assert.deepEqual(ritoccoDi({ op: 'update_effect', args: { clip_id: 'c', index: 1, params: { a: 2 } } }), { id: 'c', effetto: { index: 1, params: { a: 2 } } })
+  assert.equal(ritoccoDi(null), null)
+})
+
+test('font: il nome trova lo stesso stile del render', () => {
+  const s = (nome, stile, peso, corsivo = false) => ({ nome, stile, peso, corsivo, id: nome })
+  const f = [{ famiglia: 'Montserrat', stili: [s('Montserrat Medium', 'Medium', 500), s('Montserrat Black', 'Black', 900)] },
+    { famiglia: 'Anton', stili: [s('Anton', 'Regular', 400)] },
+    { famiglia: 'Arial', stili: [s('Arial Narrow', 'Narrow', 400), s('Arial Regular', 'Regular', 400)] }]
+  assert.equal(stileDi(f, 'montserrat black').id, 'Montserrat Black')
+  assert.equal(stileDi(f, 'Montserrat').id, 'Montserrat Medium')
+  assert.equal(stileDi(f, 'Anton Regular').id, 'Anton')
+  assert.equal(stileDi(f, 'Arial').id, 'Arial Regular')
+  assert.equal(stileDi(f, 'Nope'), null)
+  assert.equal(famigliaDi(f, 'Montserrat Black'), 'Montserrat')
+  assert.equal(vestito({ campi: { font: 'Anton', border_width: 5 } }, 128).border_width, 10)
 })
 
 test('passi dell\'assistente: su cosa lavorano, in parole', () => {
@@ -203,7 +270,21 @@ test('pagine: ogni scheda esiste, ogni pagina ha l assistente e la sua scorciato
     assert.ok(p.destra.includes('chat'), p.id)
     assert.ok(COMANDI.some((c) => c.id === `pagina-${p.id}`), p.id)
   }
+  assert.equal(pagina('titoli').id, 'edit', 'le pagine tolte riaprono Edit')
   assert.equal(pagina('boh').id, 'edit')
+})
+
+test('pagine: ogni effetto video sta in Effects o in Color, mai in tutte e due', () => {
+  const di = (id) => pagina(id).gruppi.Effects
+  const tutti = [...di('effetti'), ...di('colore')]
+  assert.equal(new Set(tutti).size, tutti.length)
+  for (const [g] of CATEGORIE.video) assert.ok(tutti.includes(g), g)
+})
+
+test('pagine: una scheda che qui non c e porta alla pagina che la mostra', () => {
+  assert.equal(paginaDi('edit', 'destra', 'props'), 'edit')
+  assert.deepEqual(['mixer', 'scope', 'cover'].map((s) => paginaDi('edit', 'destra', s)), ['audio', 'colore', 'consegna'])
+  assert.equal(paginaDi('colore', 'sinistra', 'marker'), 'edit')
 })
 
 test('pagine: sull audio restano le riprese che suonano', () => {
@@ -376,6 +457,83 @@ test('scorciatoie: nessun tasto fa due cose', () => {
   assert.equal(new Set(COMANDI.map((x) => x.id)).size, COMANDI.length)
 })
 
+const conNodi = () => {
+  const k = (id, start, end, extra = {}) => ({ id, start, end, type: 'media', effects: [], transform: {}, ...extra })
+  return { settings: { resolution: '1920x1080' }, master: { effects: [{ type: 'vignette' }] }, tracks: [
+    { id: 'V1', kind: 'video', clips: [k('a', 0, 4, { effects: [{ type: 'blur' }, { type: 'compressor' }, { type: 'glow', mask: { shape: 'ellipse' }, mix: 0.5 }] }), k('z', 5, 6)] },
+    { id: 'V2', kind: 'video', clips: [k('b', 0, 4, { type: 'text', effects: [{ type: 'blur' }] })] },
+    { id: 'V3', kind: 'video', clips: [k('r', 0, 4, { type: 'adjust', effects: [{ type: 'glow' }] })] },
+    { id: 'V4', kind: 'video', clips: [k('c', 0, 4, { blend: 'screen' })] }] }
+}
+const CATALOGO = [['blur', 'video'], ['glow', 'video'], ['vignette', 'video'], ['compressor', 'audio']].map(([name, kind]) => ({ name, kind, label: name }))
+
+test('nodi: sorgente, effetti, fusioni, regolazione, master e uscita, nell ordine del render', () => {
+  const g = grafo(conNodi(), 1, CATALOGO)
+  const di = Object.fromEntries(g.nodi.map((n) => [n.id, n]))
+  assert.deepEqual(g.nodi.filter((n) => n.riga === 0).sort((a, b) => a.col - b.col).map((n) => n.id),
+    ['s:a', 'e:a:0', 'e:a:2', 't:a', 'm:b', 'e:r:0', 'm:c', 'e:master:0', 'uscita'])
+  assert.equal(di['e:a:2'].vista, 'c:a:3'); assert.equal(di['e:r:0'].vista, 'm:r:1'); assert.equal(di.uscita.vista, 'u:1')
+  assert.equal(di['e:a:2'].maschera, 'ellipse'); assert.equal(di['m:c'].modo, 'screen'); assert.ok(di['t:a'].neutro)
+  assert.equal(new Set(g.nodi.map((n) => `${n.col},${n.riga}`)).size, g.nodi.length)       // nessuno sopra un altro
+  // ogni strato sale nella sua fusione dritto da sotto, senza passare dietro a un nodo
+  for (const f of g.fili.filter((x) => x.sale)) {
+    const a = di[f.da], b = di[f.a]
+    assert.equal(a.col, b.col)
+    assert.ok(!g.nodi.some((n) => n.col === a.col && n.riga > 0 && n.riga < a.riga))
+  }
+  assert.equal(grafo(conNodi(), 4.5, CATALOGO).nodi.length, 0)
+  assert.deepEqual(grafo(null, 0, []).nodi, [])
+})
+
+test('nodi: lasciare un effetto su un filo', () => {
+  const g = grafo(conNodi(), 1, CATALOGO)
+  const n = (id) => g.nodi.find((x) => x.id === id), filo = (id) => g.fili.find((x) => x.id === id)
+  assert.equal(mossa(n('e:a:0'), filo('s:a>e:a:0').punto), null)            // resta dov'e'
+  assert.deepEqual(mossa(n('e:a:0'), filo('e:a:2>t:a').punto).args, { clip_id: 'a', index: 0, to: 2 })
+  assert.deepEqual(mossa(n('e:a:2'), filo('s:a>e:a:0').punto).args, { clip_id: 'a', index: 2, to: 0 })
+  assert.deepEqual(mossa(n('e:a:0'), filo('e:master:0>uscita').punto).args, { clip_id: 'a', index: 0, to_clip: null, to: 1 })
+  assert.equal(mossa(n('s:a'), filo('e:a:2>t:a').punto), null)
+  const f = filo('e:a:0>e:a:2'), [[x0, y0], [x1]] = f.punti
+  assert.equal(filoVicino(g, (x0 + x1) / 2, y0 + 5).id, f.id)
+  assert.equal(filoVicino(g, x0, -500), null)
+  assert.deepEqual(dopoDi(n('e:a:0')), { clip: 'a', indice: 1 }); assert.deepEqual(dopoDi(n('s:b')), { clip: 'b', indice: 0 })
+  assert.deepEqual(dopoDi(n('uscita')), { clip: null, indice: null })
+})
+
+test('le maschere degli effetti si tirano sul monitor come le altre aree', () => {
+  const [a] = tela.areeDi({ effects: [{ i: 0, type: 'blur', params: {}, mask: { shape: 'ellipse', x: { kf: [{ t: 0, v: 0 }, { t: 2, v: 100 }] }, y: 5, w: 50, h: 60 } }] }, 1)
+  assert.ok(a.maschera && a.tonda); assert.deepEqual([a.id, a.x, a.y, a.w, a.h], ['m0', 50, 5, 50, 60])
+  assert.deepEqual(mascheraNuova('ellipse', { w: 1000, h: 1000 }), { shape: 'ellipse', x: 300, y: 250, w: 400, h: 500 })
+})
+
+test('onde: livelli, dinamica e simulazione', () => {
+  const l = livelliDa(btoa(String.fromCharCode(0, 255, 128)))
+  assert.ok(l[0] === -60 && l[1] === 0 && Math.abs(l[2] + 29.9) < 0.1)
+  assert.equal(dinamica('compressor', { soglia: -20, rapporto: 4 }, 0), -15); assert.equal(dinamica('compressor', { soglia: -20, rapporto: 4 }, -30), -30)
+  assert.equal(dinamica('limiter', { soglia: -6 }, 0), -6); assert.equal(dinamica('gate', { soglia: -30, rapporto: 2 }, -40), -50)
+  // forte per un secondo, piano per un secondo: si abbassa con l'attacco e risale col rilascio
+  const prima = Float32Array.from({ length: 200 }, (_, i) => (i < 100 ? -6 : -40))
+  const dopo = simula('compressor', prima, 0.01, { soglia: -30, rapporto: 10, attacco: 20, rilascio: 100 })
+  assert.ok(dopo[0] > -20 && Math.abs(dopo[90] + 27.6) < 0.5); assert.ok(dopo[101] < -45 && Math.abs(dopo[199] + 40) < 0.5)
+  assert.ok(simula('compressor', prima, 0.01, { soglia: 0, rapporto: 2, guadagno: 6 })[50] === 0)
+  assert.equal(altezza(-60), 0); assert.equal(altezza(0), 1)
+  assert.equal(picco(prima, 0.01, 0.99, 1.2), -6); assert.equal(picco(prima, 0.01, 1.0, 1.2), -40); assert.equal(picco(prima, 0.01, -3, -1), -60)
+})
+
+test('onde: lo spettro alla testina, sfumato fra due istantanee', () => {
+  const b = (...v) => btoa(String.fromCharCode(...v))
+  const d = decodifica({ da: 10, n: 200, passo: 0.01, prima: b(0), dopo: b(255), spettro: { passo: 0.5, bande: 2, prima: b(0, 255, 255, 0), dopo: b(0, 0, 0, 0) } })
+  assert.deepEqual([...colonnaA(d.spettro, 'prima', 0)], [0, 1]); assert.deepEqual([...colonnaA(d.spettro, 'prima', 0.25)], [0.5, 0.5])
+  assert.deepEqual([...colonnaA(d.spettro, 'prima', 99)], [1, 0]); assert.deepEqual([...colonnaA(d.spettro, 'prima', -1)], [0, 1])
+  assert.ok(copre(d, 10) && copre(d, 11.9) && !copre(d, 12) && !copre(d, 9.9) && !copre(null, 0))
+  assert.ok(Math.abs(freqBanda(0, 72) - 20) < 1e-9 && Math.abs(freqBanda(71, 72) - 20000) < 1e-6)
+})
+
+test('l orologio corre fra un aggiornamento e l altro e si ferma se non ne arrivano', () => {
+  segnaTempo(10, 1, 1000); assert.equal(tempoOra(1100), 10.1); assert.equal(tempoOra(9000), 10.3)
+  segnaTempo(4, 0, 1000); assert.equal(tempoOra(2000), 4)
+})
+
 test('scorciatoie: dal tasto al comando', () => {
   assert.equal(comandoDi(tasto('c', { ctrl: true })), 'copia')
   assert.equal(comandoDi(tasto('C', { ctrl: true })), 'copia')            // blocco maiuscole
@@ -386,7 +544,9 @@ test('scorciatoie: dal tasto al comando', () => {
   assert.equal(comandoDi(tasto('?', { shift: true })), 'guida')
   assert.equal(comandoDi(tasto(';', { shift: true })), 'slip--')
   assert.equal(comandoDi(tasto('Delete', { shift: true })), 'elimina-ripple')
-  assert.equal(comandoDi(tasto('v')), null)
+  assert.equal(comandoDi(tasto('v')), 'nodo-vedi')
+  assert.equal(comandoDi(tasto(' ', { shift: true })), 'nodo-aggiungi')
+  assert.equal(comandoDi(tasto('z')), null)
   assert.equal(combinazione(tasto('@', { ctrl: true, alt: true, altgr: true })), null)   // AltGr scrive
   assert.equal(leggibile('Ctrl+Shift+ArrowLeft'), 'Ctrl+Shift+←')
   assert.equal(leggibile('+'), '+')
@@ -432,9 +592,26 @@ test('ruote e curve del colore: andata e ritorno, e stesse curve del motore', ()
   for (let i = 1; i <= 200; i++) assert.ok(curvaMorbida(p, i / 200) >= curvaMorbida(p, (i - 1) / 200) - 1e-9)
 })
 
+// La pulizia dei segmenti vecchi riapre MediaSource anche dopo l'ultimo append.
+{
+  const film = Object.create(Pellicola.prototype)
+  const video = { buffered: { length: 1, start: () => 32, end: () => 73.399999 } }
+  const audio = { buffered: { length: 1, start: () => 30, end: () => 73.4 } }
+  const fonte = { readyState: 'open', endOfStream() { this.readyState = 'ended' } }
+  Object.assign(film, { fonte, viva: true, fila: Promise.resolve(), operazione: 0,
+    nastri: { video, audio }, t: 70, mappa: { durata: 73.4 }, onErrore: e => { throw e } })
+  await film.accoda(() => { fonte.readyState = 'open' })
+  await film.accoda(() => { fonte.readyState = 'open' })
+  test('monitor: la pulizia non lascia il decoder in attesa alla fine', () => {
+    assert.equal(fonte.readyState, 'ended')
+  })
+}
+
 test('catalogo effetti: ogni effetto del backend ha una categoria, una volta sola', () => {
   const py = readFileSync(new URL('../backend/vedit/effects.py', import.meta.url), 'utf8')
-  const nomi = [...py.matchAll(/EffectDef\(\s*"(\w+)", "(?:video|audio)"/g)].map((m) => m[1])
+  // Gli strumenti interni del monitor (es. _alpha) non sono effetti applicabili.
+  const pubblici = py.split('_INTERNI =')[0]
+  const nomi = [...pubblici.matchAll(/EffectDef\(\s*"(\w+)", "(?:video|audio)"/g)].map((m) => m[1])
   assert.ok(nomi.length > 40, `letti ${nomi.length} effetti`)
   const messi = Object.values(CATEGORIE).flat().flatMap(([, l]) => l)
   assert.equal(new Set(messi).size, messi.length)

@@ -1,0 +1,274 @@
+[
+ {
+  "famiglia": "Montserrat",
+  "categoria": "bold",
+  "licenza": "OFL-1.1",
+  "file": {
+   "500": "Montserrat-500.ttf",
+   "700": "Montserrat-700.ttf",
+   "900": "Montserrat-900.ttf"
+  }
+ },
+ {
+  "famiglia": "Poppins",
+  "categoria": "bold",
+  "licenza": "OFL-1.1",
+  "file": {
+   "500": "Poppins-500.ttf",
+   "700": "Poppins-700.ttf",
+   "900": "Poppins-900.ttf"
+  }
+ },
+ {
+  "famiglia": "Anton",
+  "categoria": "bold",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "Anton-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Bebas Neue",
+  "categoria": "bold",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "BebasNeue-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Archivo Black",
+  "categoria": "bold",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "ArchivoBlack-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Oswald",
+  "categoria": "bold",
+  "licenza": "OFL-1.1",
+  "file": {
+   "500": "Oswald-500.ttf",
+   "700": "Oswald-700.ttf"
+  }
+ },
+ {
+  "famiglia": "League Spartan",
+  "categoria": "bold",
+  "licenza": "OFL-1.1",
+  "file": {
+   "800": "LeagueSpartan-800.ttf"
+  }
+ },
+ {
+  "famiglia": "Rubik",
+  "categoria": "bold",
+  "licenza": "OFL-1.1",
+  "file": {
+   "500": "Rubik-500.ttf",
+   "800": "Rubik-800.ttf"
+  }
+ },
+ {
+  "famiglia": "Bangers",
+  "categoria": "fun",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "Bangers-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Luckiest Guy",
+  "categoria": "fun",
+  "licenza": "Apache-2.0",
+  "file": {
+   "400": "LuckiestGuy-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Fredoka",
+  "categoria": "fun",
+  "licenza": "OFL-1.1",
+  "file": {
+   "600": "Fredoka-600.ttf"
+  }
+ },
+ {
+  "famiglia": "Righteous",
+  "categoria": "fun",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "Righteous-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Inter",
+  "categoria": "clean",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "Inter-400.ttf",
+   "600": "Inter-600.ttf",
+   "800": "Inter-800.ttf"
+  }
+ },
+ {
+  "famiglia": "Roboto",
+  "categoria": "clean",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "Roboto-400.ttf",
+   "700": "Roboto-700.ttf"
+  }
+ },
+ {
+  "famiglia": "DM Sans",
+  "categoria": "clean",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "DMSans-400.ttf",
+   "700": "DMSans-700.ttf"
+  }
+ },
+ {
+  "famiglia": "Space Grotesk",
+  "categoria": "clean",
+  "licenza": "OFL-1.1",
+  "file": {
+   "500": "SpaceGrotesk-500.ttf",
+   "700": "SpaceGrotesk-700.ttf"
+  }
+ },
+ {
+  "famiglia": "Lato",
+  "categoria": "clean",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "Lato-400.ttf",
+   "700": "Lato-700.ttf"
+  }
+ },
+ {
+  "famiglia": "Playfair Display",
+  "categoria": "elegant",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "PlayfairDisplay-400.ttf",
+   "700": "PlayfairDisplay-700.ttf",
+   "400i": "PlayfairDisplay-400i.ttf"
+  }
+ },
+ {
+  "famiglia": "DM Serif Display",
+  "categoria": "elegant",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "DMSerifDisplay-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Cormorant Garamond",
+  "categoria": "elegant",
+  "licenza": "OFL-1.1",
+  "file": {
+   "500": "CormorantGaramond-500.ttf",
+   "500i": "CormorantGaramond-500i.ttf"
+  }
+ },
+ {
+  "famiglia": "Cinzel",
+  "categoria": "elegant",
+  "licenza": "OFL-1.1",
+  "file": {
+   "500": "Cinzel-500.ttf",
+   "700": "Cinzel-700.ttf"
+  }
+ },
+ {
+  "famiglia": "Abril Fatface",
+  "categoria": "elegant",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "AbrilFatface-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Caveat",
+  "categoria": "handwritten",
+  "licenza": "OFL-1.1",
+  "file": {
+   "600": "Caveat-600.ttf"
+  }
+ },
+ {
+  "famiglia": "Pacifico",
+  "categoria": "handwritten",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "Pacifico-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Permanent Marker",
+  "categoria": "handwritten",
+  "licenza": "Apache-2.0",
+  "file": {
+   "400": "PermanentMarker-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Dancing Script",
+  "categoria": "handwritten",
+  "licenza": "OFL-1.1",
+  "file": {
+   "600": "DancingScript-600.ttf"
+  }
+ },
+ {
+  "famiglia": "Orbitron",
+  "categoria": "tech",
+  "licenza": "OFL-1.1",
+  "file": {
+   "700": "Orbitron-700.ttf"
+  }
+ },
+ {
+  "famiglia": "Press Start 2P",
+  "categoria": "tech",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "PressStart2P-400.ttf"
+  }
+ },
+ {
+  "famiglia": "VT323",
+  "categoria": "tech",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "VT323-400.ttf"
+  }
+ },
+ {
+  "famiglia": "JetBrains Mono",
+  "categoria": "tech",
+  "licenza": "OFL-1.1",
+  "file": {
+   "500": "JetBrainsMono-500.ttf"
+  }
+ },
+ {
+  "famiglia": "Special Elite",
+  "categoria": "tech",
+  "licenza": "Apache-2.0",
+  "file": {
+   "400": "SpecialElite-400.ttf"
+  }
+ },
+ {
+  "famiglia": "Monoton",
+  "categoria": "fun",
+  "licenza": "OFL-1.1",
+  "file": {
+   "400": "Monoton-400.ttf"
+  }
+ }
+]

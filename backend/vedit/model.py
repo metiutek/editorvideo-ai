@@ -183,12 +183,16 @@ class Effect:
     type: str = ""
     params: dict = field(default_factory=dict)
     enabled: bool = True
+    mix: float = 1.0  # quanto dell'effetto si vede: 0 = immagine di partenza, 1 = tutto
+    # dove vale (solo effetti video): {shape, x, y, w, h, feather, invert}, None = ovunque
+    mask: dict | None = None
 
 
 @dataclass
 class TextStyle:
     text: str = ""
-    font_file: str | None = None
+    font: str = ""  # nome dal catalogo (fonts.py), es. "Montserrat Black"; vuoto = quello di sistema
+    font_file: str | None = None  # percorso di un file, se il font non e' nel catalogo
     font_size: int = 64
     color: str = "white"
     align: str = "center"  # left | center | right
@@ -231,6 +235,7 @@ class Transition:
 
     type: str = "dissolve"
     duration: float = 0.0
+    partner: str = ""
 
 
 @dataclass

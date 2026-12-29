@@ -376,16 +376,16 @@ and the rest).
 ┌──────────────────────────────────────────────────────────────────────┐
 │ File Edit Clip Insert View Help      project        Publish [Export] │
 ├───────────────┬──────────────────────────────────┬───────────────────┤
-│ Media         │  Program / Source                │ Inspector         │
-│ Effects       │  ┌────────────────────────────┐  │ Assistant         │
-│ Markers, Web  │  │        monitor             │  │ Scopes            │
-│               │  └────────────────────────────┘  │ Mixer             │
-│  (tabs)       │  00:00:01:06   |< < ▶ > >|       │ Cover   (tabs)    │
+│ Media         │  Program / Source                │ Assistant         │
+│ Effects       │  ┌────────────────────────────┐  │ Inspector         │
+│ Markers, Web  │  │        monitor             │  │  Video · Audio    │
+│               │  └────────────────────────────┘  │  Effects · Timing │
+│  (tabs)       │  00:00:01:06   |< < ▶ > >|       │                   │
 │               ├──────────────────────────────────┤                   │
 │               │  tools · snapping · zoom         │                   │
 │               │  timeline: V3 V2 V1 A1 …         │                   │
 ├───────────────┴──────────────────────────────────┴───────────────────┤
-│        Edit  ·  Video  ·  Titles  ·  Color  ·  Audio  ·  Deliver     │
+│            Edit  ·  Effects  ·  Color  ·  Audio  ·  Deliver          │
 ├──────────────────────────────────────────────────────────────────────┤
 │ 1920 × 1080 (16:9) · 30 fps · 48 kHz · clips and tracks              │
 └──────────────────────────────────────────────────────────────────────┘
@@ -395,9 +395,9 @@ Every command is in the **menu bar**, with its shortcut next to it. Panels resiz
 dividers, and the sizes are remembered.
 
 **Pages.** The bar at the bottom switches between pages, each with only what that job needs: *Edit*
-(everything), *Video* (picture effects, transitions, position, speed), *Titles* (text and graphics),
+(everything: cutting, picture, titles), *Effects* (special effects as a node graph),
 *Color* (wheels, curves, scopes, looks, for the clip under the playhead), *Audio* (mixer, audio effects,
-voiceover, only the tracks with sound) and *Deliver* (export and cover). `Alt+1` … `Alt+6`, or the View
+voiceover, only the tracks with sound) and *Deliver* (export and cover). `Alt+1` … `Alt+5`, or the View
 menu. Each page remembers its tabs; **All tracks** above the timeline brings back the hidden ones.
 
 **1. Media.** **Import** adds files *leaving them where they are*; **import folder** takes a whole
@@ -408,21 +408,31 @@ off — dropping the same files again does not copy them twice. For heavy shoots
 Click opens a media in the *source* monitor, double click appends it to the timeline, drag
 puts it exactly where you want.
 
-**2. Effects.** One searchable tree with everything you can apply: video effects grouped by job
-(colour, repair, keying, stylise…), looks, transitions, titles and graphics, particles, audio
-effects and audio presets. Point at a video effect to preview it on the monitor, click to read what
-it does, then double-click, press **Apply** or drag it **onto a clip**. With nothing selected, video
+**2. Effects.** Everything you can apply, as **pictures of the real result**: effects grouped by job
+(colour, repair, keying, stylise…), looks, transitions, titles, particles and audio, one folder at a
+time, with a search across all of them. Point at a video effect to preview it on the monitor, **click to apply it**,
+or drag it **onto a clip**. A graphic's fields are edited afterwards in the inspector. With nothing selected, video
 effects and looks go on the **master**, i.e. the whole video; the bottom of the panel says where it
 will land. A look is only a chain of effects: one Ctrl+Z undoes it and every parameter stays editable.
 
+The *Effects* page shows the frame under the playhead as **nodes**: sources, effects, transform, merges
+and output, each with its real picture. Add an effect on a wire, drag a node to reorder it or hand it to
+another clip, press `V` to see on the monitor what comes out of it. Every video effect has a **mix** and
+a **mask** (ellipse or box, feathered, animatable) you place on the monitor. It is a view of the same
+clips and effects, so the timeline is one button away; there is no 3D space and no free wiring.
+
 **3. Monitor and preview.** Two tabs: *Program* (the timeline) and *Source* (one media alone).
-When paused, the preview is the frame **rendered by ffmpeg**, so it is identical to the final
-result, effects included. ▶ plays 12-second segments while preparing the next one in the
-background; *View → Build proxies* makes everything much faster. **Everything you see can be
+What you see is **rendered by ffmpeg** with the same graph as the export, paused and playing. The
+timeline is prepared in the background in two-second chunks starting at the playhead; the green line on
+the ruler shows what is ready, and an edit only redoes the chunks it touches. A chunk plays while it is
+still being rendered, so play does not wait for it to finish. HTML graphics on top are drawn live by the
+browser, the same engine that photographs them in the export. Sliders show their effect
+while you drag. *View → Build proxies* makes everything much faster. **Everything you see can be
 grabbed**: click a title, a graphic, a picture or a shot to select it, drag to move it, pull the corners
 to resize, the top knob to rotate; double-click a title to rewrite it in place. `Shift` keeps the move
 straight, `Ctrl` ignores the guides, `Alt` picks what is behind. **Highlight** lets you draw a box around
-something *inside* the footage and outline, spotlight, blur, pixelate, cover or grade just that. In the *source*
+something *inside* the footage and outline, spotlight, blur, pixelate, cover or grade just that. **Point out** marks
+spots or areas for the assistant, and **Ask** starts a request from the selected element. In the *source*
 monitor, `[` and `]` mark in and out, then **insert** puts just that piece at the playhead.
 
 **4. Timeline and tracks.** Track count is **not fixed**: a new project has one video and one
@@ -438,7 +448,10 @@ their waveform.
 **5. Inspector.** Collapsible sections for the selected clip: transform, compositing, audio, effects,
 fades and transition, speed, clip. Closed sections stay closed. **Add effect** opens a searchable
 list, and applied effects are listed in the order they work. The diamond next to a parameter makes
-it **animated** and opens the keyframe editor, with times relative to the start of the clip. With
+it **animated** and opens the keyframe editor, with times relative to the start of the clip. Audio
+effects are set by looking: the equaliser draws its curve over the clip's spectrum, and compressor, gate
+and limiter show the real waveform going in and coming out, moving with playback and changing as you
+drag. Titles pick from 32 bundled font families (or yours), previewed on your own words. With
 nothing selected you get the project: resolution, fps, background, EBU R128 normalisation of the
 mix, master effects.
 
@@ -531,7 +544,7 @@ Press `?` in the editor for the full, searchable list. On a Mac `Ctrl` is `Cmd`.
 | `T` / `Shift+D` | title at the playhead / dissolve |
 | `I` `O` / `Alt+X` | mark in, out / clear them; `Shift+Del` with nothing selected cuts the range out |
 | `M` / `Shift+M` | marker at the playhead (again on it: its note) / next marker |
-| `Alt+1` … `Alt+6` | pages: Edit, Video, Titles, Color, Audio, Deliver |
+| `Alt+1` … `Alt+5` | pages: Edit, Effects, Color, Audio, Deliver |
 | `+` `-` / `Shift+Z` | timeline zoom / fit everything |
 | `N` | snapping on / off |
 | `Ctrl+Z` / `Ctrl+Y` | undo / redo |
@@ -593,8 +606,14 @@ waveform in IRE, RGB parade, vectorscope, log histogram — measured on the orig
 proxies (`scope_image` for the agent). Every colour tool is checked by a test that
 renders it and looks at which way the pixels moved.
 
+**Keying** — *Chroma key*, *Colour key (RGB)* for any flat colour and *Luma key* for black or white
+backgrounds. Applying one measures the screen and sets itself; **Auto** measures again, **Pick** takes the
+colour from a click on the monitor, **Matte** shows what stays in white. Clean black and white, shrink,
+soften and spill removal refine the edge. `auto_key` for the agent. One colour per key: an unevenly lit
+screen may need two, stacked.
+
 **Composition** — position, scale, rotation and opacity per clip, all animatable with keyframes
-and easing; PiP, graphic overlays, text with box/outline/shadow, chroma key, crop, mirror,
+and easing; PiP, graphic overlays, text with box/outline/shadow, crop, mirror,
 pixelate, vignette, grain, glow, stabilisation, and **blend modes** per clip (screen, add,
 multiply, overlay, soft/hard light, darken, lighten, difference, exclusion, dodge, burn).
 
@@ -603,7 +622,7 @@ qualifier for a single colour, an ellipse or rectangle window that can follow a 
 logs in (S-Log3, V-Log, LogC3, Canon Log 3, F-Log2, N-Log, Apple Log). An **adjustment layer**
 (Shift+T, `add_adjustment`) grades everything below it. Renders switch to **10 bit** when the
 footage or a grade calls for it; HEVC, AV1 and ProRes keep it in the file. Still 8 bit: moves with an
-animated scale, `color` and `vignette`. No node graph, no HDR output, no planar or 3D camera tracking.
+animated scale, `color` and `vignette`. No HDR output, no planar or 3D camera tracking.
 
 **Special effects** — glitch bursts (repeatable: same seed, same frames hit), chromatic
 aberration, warps (wave, ripple, swirl, bulge), fisheye/pincushion lens, camera shake that
@@ -877,6 +896,10 @@ backend/vedit/
   graph.py       timeline → filter_complex
   render.py      execution, progress, analysis (loudness, stabilisation)
   proxy.py       proxies, waveforms, thumbnails
+  monitor.py     the exact preview: the timeline rendered in chunks, ahead of the playhead
+  nodi.py        the picture at any point of the effects chain (the node page)
+  onde.py        real waveform and spectrum before and after an audio effect
+  fonts.py       bundled, installed and system fonts
   store.py       editing operations + undo/redo + atomic save
   chat.py        assistant: its tools are Store's operations
   tts.py         voice from text: OpenAI-compatible, ElevenLabs, Piper, system voice
@@ -939,8 +962,8 @@ The less obvious choices, and why:
   sources, content of temporary text files). Exporting again only redoes the pieces an edit
   touches, like Resolve's Render in Place or Premiere's previews: a re-export of an unchanged
   timeline takes seconds. Capped at 4 GB (`VEDIT_CACHE_PEZZI_MB`, `0` turns it off), emptied
-  by `clear_cache`. The faithful preview's segments use the same content key, so an edit
-  elsewhere in the timeline does not throw away the segments already rendered.
+  by `clear_cache`. The monitor's chunks use the same kind of content key, so an edit
+  elsewhere in the timeline does not throw away the chunks already rendered.
 - **HTML graphics in blocks**: an HTML clip is captured in 4 s blocks aligned to the clip's own
   time, each cached on its own; any stretch (a preview segment, a frame, an export piece)
   reuses the blocks it touches, read in sequence through an `ffconcat` list. A single frame
@@ -986,8 +1009,8 @@ cannot silently go missing from the wheel.
   edges are approximate. `remove_object` rebuilds the rectangle from its border pixels — clean
   on flat backgrounds, a soft smudge on busy ones.
 - Animated scale goes through `zoompan`: below 0.25x the value is clamped.
-- Preview playback is segmented: the first segment has to be waited for, the following ones are
-  prepared while you watch.
+- The monitor plays what it has already rendered: on a very heavy timeline a stretch may take longer
+  to prepare than to play the first time. The green line on the ruler shows how far it is.
 - Files dragged from the desktop are copied (the browser does not pass the source path); for
   large files use the import button.
 - The transform box does not edit animated parameters — for those, use the keyframes.

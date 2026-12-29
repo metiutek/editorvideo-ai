@@ -15,7 +15,10 @@ const paths = {
   apri: <path d="M3 7a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />,
   salva: <><path d="M4 4h12l4 4v12H4z" /><path d="M8 4v6h8V4M8 20v-6h8v6" /></>,
   esporta: <><path d="M12 15V3" /><path d="m8 7 4-4 4 4" /><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></>,
+  stella: <path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z" />,
   scarica: <><path d="M12 3v12" /><path d="m8 11 4 4 4-4" /><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></>,
+  // composizione a nodi: riquadri collegati
+  nodi: <><rect x="2.5" y="4" width="7" height="5" rx="1" /><rect x="2.5" y="15" width="7" height="5" rx="1" /><rect x="15" y="9.5" width="6.5" height="5" rx="1" /><path d="M9.5 6.5h2.5v11H9.5M12 12h3" /></>,
   // schermo intero: quattro angoli verso l'esterno
   sinistra: <path d="m15 6-6 6 6 6" />,
   destra: <path d="m9 6 6 6-6 6" />,
@@ -86,6 +89,8 @@ const paths = {
   // --- pannelli
   cerca: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 4.5 4.5" /></>,
   keyframe: <path d="M12 4.5 19.5 12 12 19.5 4.5 12z" />,
+  indica: <><circle cx="12" cy="10" r="6.5" /><circle cx="12" cy="10" r="1.6" fill="currentColor" stroke="none" /><path d="M12 16.5V21" /></>,
+  contagocce: <><path d="m13 7 4 4" /><path d="M14.5 8.5 6 17l-2 3 3-2 8.5-8.5" /><path d="M15 6.5 17 4.500a2 2 0 0 1 2.800 2.800L17.500 9.500z" /></>,
   invia: <path d="M4 12 20.5 4.5 16 20.5l-4-6.5z" />,
   // un fumetto: l'assistente e' una conversazione, non una magia
   assistente: <><path d="M4 5h16v11H11l-4 4v-4H4z" /><path d="M8 9h8M8 12h5" /></>,
@@ -111,6 +116,9 @@ const paths = {
   vignette: <><rect x="3" y="5" width="18" height="14" rx="1.5" /><circle cx="12" cy="12" r="5" opacity=".55" /></>,
   grain: <><rect x="3" y="5" width="18" height="14" rx="1.5" /><path d="M7 9h.01M11 8h.01M15 10h.01M9 13h.01M13 12h.01M17 14h.01M8 16h.01M12 16h.01M16 17h.01" /></>,
   denoise: <><path d="M4 12h3l2-4 2 8 2-6 2 4h5" /><path d="M18 6h.01M20 9h.01" /></>,
+  colorkey: <><path d="m14.5 5.5 4 4M12.8 7.2l4 4-7.6 7.6-4.4.6.6-4.4z" /><circle cx="17.5" cy="17.5" r="2.5" /></>,
+  lumakey: <><circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" /></>,
+  channels: <><circle cx="12" cy="9" r="5" /><circle cx="8.5" cy="15" r="5" /><circle cx="15.5" cy="15" r="5" /></>,
   chromakey: <><rect x="3" y="5" width="18" height="14" rx="1.5" /><path d="M12 9c1.8 2 2.8 3.4 2.8 4.6a2.8 2.8 0 0 1-5.6 0C9.2 12.4 10.2 11 12 9z" /></>,
   crop: <><path d="M7 3v14h14" /><path d="M3 7h14v14" /></>,
   pixelate: <><rect x="4" y="4" width="7" height="7" /><rect x="13" y="4" width="7" height="7" opacity=".45" /><rect x="4" y="13" width="7" height="7" opacity=".45" /><rect x="13" y="13" width="7" height="7" /></>,

@@ -24,7 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import effects as fx
-from . import ffmpeg
+from . import ffmpeg, fonts
 from . import keyframes as kf
 from .model import Clip, Media, Project, Track
 from .probe import HDR
@@ -184,7 +184,15 @@ def slice_project(project: Project, start: float, end: float) -> Project:
     """
     import copy
 
-    out = copy.deepcopy(project)
+    # si copia solo cio' che resta: copiare tutto il progetto per poi buttarne via
+    # quasi tutto costava piu' della compilazione, e il monitor lo fa per ogni pezzo
+    magro = copy.copy(project)
+    magro.tracks = []
+    for track in project.tracks:
+        t = copy.copy(track)
+        t.clips = [c for c in track.clips if c.end > start and c.start < end]
+        magro.tracks.append(t)
+    out = copy.deepcopy(magro)
     for track in out.tracks:
         kept: list[Clip] = []
         for c in track.clips:
@@ -264,7 +272,41 @@ class _Builder:
         return media.path
 
     # -- ingressi -------------------------------------------------------
-    def input_for(self, clip: Clip, media: Media, kind: str = "video") -> int:
+    def _cadenza(self, clip: Clip, media: Media, attacco: float) -> tuple[float, list[str]]:
+        """Da dove aprire il file e i filtri che lo portano alla cadenza del progetto.
+
+        Con cadenze diverse (24 in un progetto a 30, o una clip accelerata) quali
+        fotogrammi si ripetono dipende dai tempi contati dall'inizio della clip. Un
+        segmento tagliato a meta' li contava dal proprio inizio, e mostrava il
+        fotogramma accanto a quello dell'export: qui si apre poco prima e si tengono
+        i tempi della sorgente. ``attacco`` e' il punto d'attacco dentro al file.
+        """
+        v = abs(clip.speed or 1.0)
+        uguali = abs(v - 1.0) <= 1e-6 and abs((media.fps or self.fps) - self.fps) < 1e-3
+        fps = f"fps={n(self.fps)}"
+        if clip.reverse or uguali or not media.fps or media.kind == "image":
+            return attacco, ["setpts=PTS-STARTPTS", *([f"setpts=PTS/{n(clip.speed)}"] if abs(v - 1.0) > 1e-6 else []), fps]
+        # a meta' esatta fra due fotogrammi l'arrotondamento non deve dipendere dai microsecondi
+        briciola = 0.0015
+        off = clip_offset(clip)
+        if off <= 1e-6:
+            return attacco, [f"setpts=(PTS-STARTPTS)/{n(v)}+{briciola}/TB", f"{fps}:start_time=0"]
+        inizio = attacco - off * v
+        primo = math.ceil(inizio * media.fps - 1e-3) / media.fps - inizio if inizio > 1e-6 else 0.0
+        margine = min(2.0 / media.fps, off * v)
+        testa = self._testa(off)
+        return attacco - margine, [
+            f"setpts=(PTS-{margine + primo:.6f}/TB)/{n(v)}+{off - testa + briciola:.6f}/TB", f"{fps}:start_time=0"]
+
+    def _testa(self, off: float) -> float:
+        """L'inizio del fotogramma della clip che copre ``off``: i tempi locali stanno sui fotogrammi.
+
+        Passati ai filtri cosi' com'erano, 0,133333 secondi a 30 fps diventavano il
+        fotogramma 3 invece del 4, e il primo di un segmento andava perso.
+        """
+        return math.floor(off * self.fps + 1e-3) / self.fps
+
+    def input_for(self, clip: Clip, media: Media, kind: str = "video", da: float | None = None) -> int:
         path = self.src_path(media)
         args: list[str] = []
         if self.o.hwaccel and media.kind == "video" and kind == "video":
@@ -273,9 +315,10 @@ class _Builder:
         if media.kind == "image":
             args += ["-loop", "1", "-framerate", n(self.fps), "-t", n(visible + 0.1)]
         else:
-            src_dur = visible * abs(clip.speed or 1.0)
-            if clip.in_ > 0:
-                args += ["-ss", n(clip.in_)]
+            da = clip.in_ if da is None else da
+            src_dur = visible * abs(clip.speed or 1.0) + clip.in_ - da
+            if da > 0:
+                args += ["-ss", n(da)]
             args += ["-t", n(src_dur + 0.05)]
         # ogni ingresso serve a un ramo solo: l'altro flusso non va nemmeno
         # letto dal demuxer (centinaia di clip = centinaia di flussi inutili)
@@ -325,7 +368,8 @@ class _Builder:
         elif clip.type == "media":
             if media is None or not media.has_video:
                 return None
-            idx = self.input_for(clip, media)
+            da, cadenza = self._cadenza(clip, media, clip.in_)
+            idx = self.input_for(clip, media, da=da)
             src = f"{idx}:v"
             if clip.reverse:
                 f.append("reverse")
@@ -333,10 +377,7 @@ class _Builder:
                     self.warnings.append(
                         f"clip {clip.id}: reverse over {clip.duration:.0f}s keeps every frame in memory"
                     )
-            f.append("setpts=PTS-STARTPTS")
-            if abs(clip.speed - 1.0) > 1e-6:
-                f.append(f"setpts=PTS/{n(clip.speed)}")
-            f.append(f"fps={n(self.fps)}")
+            f.extend(cadenza)
         else:
             # sorgenti generate: nessun ingresso, la catena parte da un filtro
             src = None
@@ -356,7 +397,7 @@ class _Builder:
         # fotogramma e deve vedere quello vero della clip.
         off = clip_offset(clip)
         if off > 0:
-            f.append(f"setpts=PTS-STARTPTS+{n(off)}/TB")
+            f.append(f"setpts=PTS-STARTPTS+round({n(self._testa(off))}/TB)")
 
         # inquadratura sul canvas
         if clip.type == "media":
@@ -385,7 +426,8 @@ class _Builder:
         f.extend(self._transition_mask(clip))
 
         # limite di durata e posizionamento in timeline
-        f.append(f"trim={n(off)}:{n(off + clip_visible(clip))}")
+        testa = self._testa(off)
+        f.append(f"trim={n(max(0.0, testa - 0.25 / self.fps))}:{n(testa + clip_visible(clip))}")
         f.append("setpts=PTS-STARTPTS")
         if clip.start > 1e-6:
             f.append(f"tpad=start_duration={n(clip.start)}:start_mode=add:color=black@0")
@@ -414,21 +456,19 @@ class _Builder:
             return None
         p = e.params or {}
         args: list[str] = []
-        salto = clip.in_ - float(p.get("t0") or 0.0)
+        attacco = clip.in_ - float(p.get("t0") or 0.0)
+        salto, cadenza = self._cadenza(clip, media, attacco)
         if salto > 1e-6:
             args += ["-ss", n(salto)]
-        args += ["-t", n(clip_visible(clip) * abs(clip.speed or 1.0) + 0.05), "-i", path]
+        args += ["-t", n(clip_visible(clip) * abs(clip.speed or 1.0) + attacco - salto + 0.05), "-i", path]
         idx = self.add_input(args)
         f: list[str] = []
         if clip.reverse:
             f.append("reverse")
-        f.append("setpts=PTS-STARTPTS")
-        if abs(clip.speed - 1.0) > 1e-6:
-            f.append(f"setpts=PTS/{n(clip.speed)}")
-        f.append(f"fps={n(self.fps)}")
+        f.extend(cadenza)
         off = clip_offset(clip)
         if off > 0:
-            f.append(f"setpts=PTS-STARTPTS+{n(off)}/TB")
+            f.append(f"setpts=PTS-STARTPTS+round({n(self._testa(off))}/TB)")
         if media.width and media.height:
             f.append(f"scale={media.width}:{media.height}:flags=bilinear")
         f.extend(self._fit(clip, media))
@@ -545,7 +585,7 @@ class _Builder:
         # fotogramma e la clip sparisce dall'anteprima (schermo nero).
         off = clip_offset(clip)
         if off > 0:
-            out.append(f"setpts=PTS-STARTPTS+{n(off)}/TB")
+            out.append(f"setpts=PTS-STARTPTS+round({n(self._testa(off))}/TB)")
         out.append(f"format={self.fa}")
         if k * smax > 10:
             self.warnings.append(f"clip {clip.id}: maximum scale {smax:.2f} is over the 10x limit")
@@ -637,7 +677,10 @@ class _Builder:
 
     def _drawtext(self, clip: Clip, ctx: fx.Ctx) -> str:
         st = clip.text
-        font = st.font_file or _default_font()
+        font = fonts.trova(st.font)
+        if st.font and not font:
+            self.warnings.append(f"font {st.font!r} is not on this computer: another one is used")
+        font = font or st.font_file or _default_font()
         args = []
         if font:
             args.append(f"fontfile='{fx.esc_path(font)}'")

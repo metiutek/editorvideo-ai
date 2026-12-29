@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import (allinea, domande, estensioni, generativo, guida, gusto, lezioni, llm, memoria, presets, raccolte,
+from . import (allinea, domande, estensioni, fonts, generativo, guida, gusto, indicazioni, lezioni, llm, memoria, presets, raccolte,
                stili, tts, web)
 
 SYSTEM = """Sei l'assistente di montaggio dentro vedit, un editor video non lineare.
@@ -117,6 +117,8 @@ def _tool(name: str, desc: str, props: dict, required: list[str]) -> dict:
 
 _NUM = {"type": "number"}
 _STR = {"type": "string"}
+_MASCHERA = {"type": "object", "description": "dove vale (solo effetti video): shape ellipse|rectangle, "
+             "x, y, w, h in pixel dall'angolo in alto a sinistra, feather 0-1, invert"}
 
 
 def build_tools() -> list[dict]:
@@ -174,6 +176,8 @@ def build_tools() -> list[dict]:
               "Aggiunge un titolo in sovrimpressione sulla traccia video.",
               {"text": _STR, "start": _NUM, "duration": _NUM,
                "font_size": {"type": "integer"}, "color": _STR,
+               "font": {**_STR, "description": "un nome di list_fonts, es. Montserrat Black"},
+               "look": {**_STR, "description": "titolo gia' vestito: " + ", ".join(fonts.STILI)},
                "box": {"type": "boolean", "description": "riquadro dietro al testo"}},
               ["text"]),
         {"name": "ask_user", "description": domande.DESCRIZIONE, "input_schema": domande.SCHEMA},
@@ -195,6 +199,10 @@ def build_tools() -> list[dict]:
               {"block": _STR, "vars": {"type": "object"}, "track_id": _STR, "start": _NUM,
                "duration": {**_NUM, "description": "assente = la durata consigliata del blocco"}},
               ["block"]),
+        _tool("set_block",
+              "Cambia testo, colori o misure di una grafica messa con add_block, senza rifarla. "
+              "vars: solo le voci da cambiare, null rimette il valore di partenza.",
+              {"clip_id": _STR, "vars": {"type": "object"}}, ["clip_id", "vars"]),
         _tool("generate_media",
               "Genera un'immagine o un video da un prompt e lo importa (cartella generated). "
               "kind image|video, aspect 16:9|9:16|1:1, per il video duration (5 o 10 s) e "
@@ -345,7 +353,19 @@ def build_tools() -> list[dict]:
               "Applica un singolo effetto con parametri espliciti. clip_id assente = master; "
               "l'id di una traccia (A1) = bus audio della traccia. grade = correzione colore "
               "completa, vedi guide color.",
-              {"effect": _STR, "params": {"type": "object"}, "clip_id": _STR}, ["effect"]),
+              {"effect": _STR, "params": {"type": "object"}, "clip_id": _STR,
+               "index": {"type": "integer"}, "mask": _MASCHERA}, ["effect"]),
+        _tool("update_effect",
+              "Cambia un effetto gia' messo: parametri, acceso o spento, mask (dove vale, false la "
+              "toglie), mix 0-1 (quanto se ne vede). index da project_info; clip_id assente = master.",
+              {"index": {"type": "integer"}, "clip_id": _STR, "params": {"type": "object"},
+               "enabled": {"type": "boolean"}, "mask": {**_MASCHERA, "type": ["object", "boolean"]}, "mix": _NUM}, ["index"]),
+        _tool("auto_key",
+              "Toglie un fondale regolandosi da solo (colore e soglie misurati sull'immagine). effect: "
+              "chromakey (verde/blu), colorkey (un colore qualunque, RGB), lumakey (nero o bianco). "
+              "point [x,y] in frazioni del quadro per dire quale colore; index rimisura una chiave gia' messa.",
+              {"clip_id": _STR, "effect": _STR, "index": {"type": "integer"}, "t": _NUM,
+               "point": {"type": "array", "items": _NUM}}, ["clip_id"]),
         _tool("set_transform",
               "Posizione, scala, rotazione e opacita' della clip sul canvas. x/y in pixel "
               "dal centro, scale 1 = naturale. Ogni valore accetta anche keyframe: "
@@ -376,7 +396,14 @@ def build_tools() -> list[dict]:
         _tool("set_text",
               "Cambia il testo o lo stile di una clip di tipo testo.",
               {"clip_id": _STR, "text": _STR, "font_size": {"type": "integer"},
-               "color": _STR, "box": {"type": "boolean"}}, ["clip_id"]),
+               "color": _STR, "font": _STR, "look": _STR, "box": {"type": "boolean"}}, ["clip_id"]),
+        _tool("list_fonts",
+              "I font per i titoli, per categoria (bold, clean, elegant, handwritten, fun, tech), i preferiti "
+              "dell'utente e i look pronti. query cerca anche fra quelli del computer.",
+              {"query": _STR, "category": _STR}, []),
+        _tool("install_font",
+              "Aggiunge un font: percorso di un .ttf/.otf, link diretto o nome di una famiglia libera (\"Lobster\").",
+              {"source": _STR}, ["source"]),
         _tool("add_track",
               "Aggiunge una traccia video o audio. Serve ogni volta che due cose devono "
               "stare insieme nello stesso istante: un titolo sopra una ripresa, un "
@@ -509,7 +536,7 @@ def build_tools() -> list[dict]:
 
 # strumenti che non sono metodi di Store
 _SPECIAL = {"speech_times", "project_info", "apply_preset", "apply_style", "review_edit", "create_style",
-            "create_skill", "learn_style", "list_blocks", "list_moves", "propose_plan", "generate_media", "generation_services",
+            "create_skill", "learn_style", "list_blocks", "list_fonts", "install_font", "list_moves", "propose_plan", "generate_media", "generation_services",
             "remember", "forget", "learn_correction", "collection_file", "generate_voice", "web_search", "web_read", "web_download"}
 
 
@@ -657,6 +684,12 @@ def execute(store: Any, name: str, args: dict) -> str:
                            "saved": piano.salva(store.path, str(args.get("title") or ""), sc,
                                                 str(args.get("notes") or ""))}, ensure_ascii=False)
 
+    if name == "list_fonts":
+        return json.dumps(fonts.riassunto(str(args.get("query") or ""), str(args.get("category") or "")), ensure_ascii=False)
+
+    if name == "install_font":
+        return json.dumps({"fonts": fonts.installa(str(args.get("source") or ""))}, ensure_ascii=False)
+
     if name == "list_blocks":
         from . import blocchi
         voci = blocchi.elenco()
@@ -783,6 +816,8 @@ def execute(store: Any, name: str, args: dict) -> str:
         attese = stili.ricetta(args["style"])["attese"] if args.get("style") else None
         return json.dumps(review.ricchezza(store.project, attese), ensure_ascii=False)
 
+    if name in ("add_effect", "update_effect"):
+        args = {"clip_id": None, **args}      # assente = master
     result = getattr(store, name)(**args)
     if result is None:
         return "fatto"
@@ -820,8 +855,8 @@ def _fmt(t: float) -> str:
     return f"{int(m)}:{s:05.2f}"
 
 
-def _fotogramma(store: Any, t: float, area: dict | None = None) -> str | None:
-    """PNG del fotogramma al tempo t, con il riquadro dell'area se c'e'."""
+def _fotogramma(store: Any, t: float, segni: list[tuple[int, dict]] | None = None) -> str | None:
+    """PNG del fotogramma al tempo t, coi punti e i riquadri indicati (``indicazioni.segna``)."""
     import tempfile
     import uuid
 
@@ -831,20 +866,13 @@ def _fotogramma(store: Any, t: float, area: dict | None = None) -> str | None:
     cartella.mkdir(parents=True, exist_ok=True)
     out = cartella / f"rif_{uuid.uuid4().hex[:10]}.png"
     try:
-        render.render_frame(store.project, max(0.0, t), str(out), width=960)
+        # coi segni piu' grande: gli ingrandimenti si ritagliano da qui
+        larghezza = min(1600, max(960, store.project.settings.width)) if segni else 960
+        render.render_frame(store.project, max(0.0, t), str(out), width=larghezza)
     except Exception:  # noqa: BLE001 - senza immagine il riferimento resta in parole
         return None
-    if area:
-        from PIL import Image, ImageDraw
-
-        im = Image.open(out).convert("RGB")
-        w, h = im.size
-        x0, y0 = area["x"] * w, area["y"] * h
-        x1, y1 = x0 + area["w"] * w, y0 + area["h"] * h
-        d = ImageDraw.Draw(im)
-        for k in range(4):
-            d.rectangle([x0 - k, y0 - k, x1 + k, y1 + k], outline=(255, 70, 70))
-        im.save(out)
+    if segni:
+        indicazioni.segna(str(out), segni)
     return str(out)
 
 
@@ -900,7 +928,13 @@ def riferimenti(store: Any, refs: list[dict]) -> tuple[str, list[dict]]:
         return "", []
     p = store.project
     righe, immagini = [], []
-    w, h = p.settings.width, p.settings.height
+    # i segni sullo stesso fotogramma stanno in un'immagine sola: si vedono insieme e
+    # restano posti per gli altri istanti
+    segnati: dict[float, list[tuple[int, dict]]] = {}
+    for i, r in enumerate(refs, 1):
+        if r.get("kind") in indicazioni.SEGNI:
+            segnati.setdefault(round(indicazioni.istante(p, r), 2), []).append((i, r))
+    ci_sono_segni = bool(segnati)
     for i, r in enumerate(refs, 1):
         k = r.get("kind")
         nota = f" — nota: {r['nota']}" if r.get("nota") else ""
@@ -913,7 +947,8 @@ def riferimenti(store: Any, refs: list[dict]) -> tuple[str, list[dict]]:
             tr, c = found
             righe.append(f"[{i}] clip {c.id} \"{c.name}\" ({c.type}) sulla traccia {tr.id}, "
                          f"da {_fmt(c.start)} a {_fmt(c.end)}{nota}")
-            t = c.start + c.duration / 2
+            # indicata mentre la si guardava: il fotogramma e' quello, non la meta' della clip
+            t = indicazioni.istante(p, r) if r.get("dt") is not None else c.start + c.duration / 2
         elif k == "time":
             t = float(r.get("t", 0))
             righe.append(f"[{i}] l'istante {_fmt(t)} ({t:.2f}s){nota}")
@@ -921,15 +956,15 @@ def riferimenti(store: Any, refs: list[dict]) -> tuple[str, list[dict]]:
             a, b = sorted((float(r.get("a", 0)), float(r.get("b", 0))))
             righe.append(f"[{i}] il tratto da {_fmt(a)} a {_fmt(b)} ({a:.2f}-{b:.2f}s){nota}")
             t = a
-        elif k == "area":
-            t = float(r.get("t", 0))
-            x, y, aw, ah = (float(r.get(c, 0)) for c in ("x", "y", "w", "h"))
-            righe.append(
-                f"[{i}] un'area dell'inquadratura al tempo {_fmt(t)}: riquadro rosso nell'immagine; "
-                f"in pixel di progetto x={round(x * w)} y={round(y * h)} "
-                f"larghezza={round(aw * w)} altezza={round(ah * h)} "
-                f"(set_transform usa x/y dal centro: centro dell'area = "
-                f"{round((x + aw / 2 - .5) * w)}, {round((y + ah / 2 - .5) * h)}){nota}")
+        elif k in indicazioni.SEGNI:
+            t = indicazioni.istante(p, r)
+            righe.append(indicazioni.riga(p, i, r, _fmt) + nota)
+            insieme = segnati.pop(round(t, 2), None)
+            if insieme and len(immagini) < llm.MAX_IMMAGINI:
+                png = _fotogramma(store, t, insieme)
+                if png:
+                    immagini.append({"etichetta": " ".join(f"[{n}]" for n, _ in insieme), "path": png})
+            continue
         elif k == "file":
             f = Path(r.get("path", ""))
             if not f.is_file():
@@ -961,7 +996,7 @@ def riferimenti(store: Any, refs: list[dict]) -> tuple[str, list[dict]]:
         else:
             continue
         if len(immagini) < llm.MAX_IMMAGINI:
-            png = _fotogramma(store, t, r if k == "area" else None)
+            png = _fotogramma(store, t)
             if png:
                 immagini.append({"etichetta": f"[{i}]", "path": png})
             if k == "range" and len(immagini) < llm.MAX_IMMAGINI:
@@ -970,6 +1005,8 @@ def riferimenti(store: Any, refs: list[dict]) -> tuple[str, list[dict]]:
                     immagini.append({"etichetta": f"[{i}] fine", "path": png2})
     testo = ("L'utente indica questi riferimenti (fotogrammi e allegati seguono "
              "nello stesso ordine):\n" + "\n".join(righe))
+    if ci_sono_segni:
+        testo += "\n" + indicazioni.DA_FARE
     return testo, immagini
 
 
@@ -1112,8 +1149,9 @@ def run(store: Any, stato_chat: dict, question: str, run_op: Callable[[str, dict
         contenuto.append({"type": "text", "text": ritocchi})
     if dopo_lavoro:
         contenuto.append({"type": "text", "text": lezioni.PROMEMORIA})
+    # si puo' mandare solo cio' che si e' indicato: la richiesta sono le note
     contenuto.append({"type": "text", "text": comando_skill(
-        question, p["tipo"] == "claude_code", store.path)})
+        question if question.strip() else indicazioni.SOLO_NOTE, p["tipo"] == "claude_code", store.path)})
 
     if nativo:
         # le sue skill Claude Code le trova da se'; quelle di vedit passano dal server MCP

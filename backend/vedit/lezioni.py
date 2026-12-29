@@ -190,6 +190,10 @@ def _piatta(clip: dict, traccia: str) -> dict:
         while nome in out:
             nome, n = f"effect.{e.get('type')}#{n}", n + 1
         out[nome] = e.get("params") if e.get("enabled", True) else None
+        if e.get("mask"):
+            out[f"{nome}.mask"] = e["mask"]
+        if e.get("mix", 1) != 1:
+            out[f"{nome}.mix"] = e["mix"]
     if clip.get("html"):
         out["html"] = hash(clip["html"])
     return out

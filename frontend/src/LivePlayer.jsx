@@ -1,36 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from 'react'
+import { useFamiglia } from './caratteri.js'
 import { api } from './api.js'
+import { aHex } from './colori.js'
+import { segui, viveA, viveFra } from './monitor.js'
 import { impronta, sampleKf } from './util.js'
 
-/**
- * Riproduzione in tempo reale, senza passare da ffmpeg.
- *
- * L'anteprima fedele renderizza il filmato e poi lo riproduce: e' esatta ma si
- * aspetta. Qui invece il browser riproduce direttamente i proxy dei file e la
- * composizione la fa il motore grafico della pagina — posizione, scala,
- * opacita', dissolvenze e i pochi effetti che il CSS sa rifare. Niente da
- * preparare: si parte subito e lo scrub non renderizza nulla.
- *
- * Le clip html invece sono esatte anche qui: girano in un iframe con lo stesso
- * orologio virtuale che il render usa per fotografarle (htmlclip.py), e la
- * testina lo porta al fotogramma giusto con un messaggio.
- *
- * Il prezzo e' la fedelta': quello che il CSS non sa fare (LUT, chroma key,
- * glow, curve, stabilizzazione, tendine e scorrimenti) qui non si vede. Quando
- * capita, il componente lo dichiara con `onApprossimato` invece di mostrare
- * qualcosa di diverso dal render facendo finta di niente.
- */
-
-// Effetti che il CSS riproduce fedelmente. Gli altri fanno scattare l'avviso.
+// Livelli per le maniglie e le modifiche a video fermo. In riproduzione restano solo le
+// grafiche html che stanno in cima (monitor.dal_vivo nel backend): e' la stessa pagina, con
+// lo stesso motore che la fotografa all'export, sopra al video esatto di cio' che ha sotto.
+const PRIMA = 3            // secondi d'anticipo con cui si carica la prossima grafica
 const CSS_FILTRI = new Set(['color', 'blur', 'mirror', 'vignette'])
-
-// secondi di anticipo con cui si prepara la ripresa dopo lo stacco
-const ANTICIPO = 1.2
 
 // clip generate: stanno sopra ai media della stessa traccia, come in graph.py
 const GRAFICA = new Set(['text', 'color', 'html'])
 
-const dbToVol = (db) => Math.min(1, Math.max(0, 10 ** ((Number(db) || 0) / 20)))
 
 /** Quanto della clip si vede al tempo t: dissolvenze in entrata e uscita. */
 function opacitaClip(clip, tLocale) {
@@ -76,35 +59,21 @@ function fedele(clip) {
   return true
 }
 
-export default function LivePlayer({
-  project, playhead, seek, playing, setPlaying, onApprossimato, esatto = null,
-  velocita = 1, ciclo = null, zoom = 1, sopra = null,
+export default function TelaMonitor({
+  project, playhead, onApprossimato, esatto = null, zoom = 1, sopra = null,
+  spento = false, strato = null, onLargo, orologio = null,
 }) {
   const tela = useRef(null)
   const [htmlRett, setHtmlRett] = useState({})   // dove disegna ogni grafica html, in pixel di progetto
   const hostRef = useRef(null)
   const elementi = useRef(new Map())     // clip id -> elemento multimediale
-  const [attivi, setAttivi] = useState([])   // clip da tenere nel DOM
   const [box, setBox] = useState(null)       // dimensione a schermo del canvas
-  const orologio = useRef({ da: 0, a: 0 })   // riferimento tempo reale -> timeline
-  const attiviRef = useRef('')
   // clip html: iframe, ultimo tempo mandato, e un contatore per ricaricarle
   // quando la testina torna indietro su una pagina che non sa riavvolgersi
   const frames = useRef(new Map())
   const inviati = useRef(new Map())
   const [ricariche, setRicariche] = useState({})
-  // la testina si legge da un riferimento: se entrasse fra le dipendenze del
-  // ciclo, ogni suo aggiornamento lo ricostruirebbe azzerando l'orologio
-  const testina = useRef(playhead)
-  testina.current = playhead
-
-  // il tempo davvero raggiunto: la testina di React resta indietro fino a un
-  // decimo di secondo, e ripartire da quella a ogni modifica faceva un passo indietro
-  const raggiunto = useRef(null)
-  const cicloRef = useRef(ciclo)
-  cicloRef.current = ciclo
-
-  const duration = project?.duration || 0
+  const [pronti, setPronti] = useState(0)
   const [pw, ph] = (project?.settings?.resolution || '1920x1080').split('x').map(Number)
 
   // dimensione del riquadro: serve a convertire i pixel di progetto in pixel a
@@ -117,6 +86,7 @@ export default function LivePlayer({
       const h = el.clientHeight
       const scala = Math.min(w / pw, h / ph) * zoom
       setBox({ w: pw * scala, h: ph * scala, k: scala })
+      onLargo?.(pw * scala)
     }
     misura()
     const ro = new ResizeObserver(misura)
@@ -124,43 +94,21 @@ export default function LivePlayer({
     return () => ro.disconnect()
   }, [pw, ph, zoom])
 
-  // Il solo vince su tutto il resto, esattamente come in Project.live_tracks:
-  // se una traccia video e' in solo le altre non si disegnano, se una traccia
-  // audio e' in solo le altre non suonano — comprese le clip appoggiate sulle
-  // tracce video, che il mix del render esclude allo stesso modo. Senza questo
-  // l'anteprima in diretta mostra e fa sentire roba che nel file non c'e'.
-  const soloVideo = (project?.tracks || []).some((t) => t.kind === 'video' && t.solo)
-  const soloAudio = (project?.tracks || []).some((t) => t.kind === 'audio' && t.solo)
+  const [, setMappa] = useState(0)
+  useEffect(() => segui(() => setMappa((n) => n + 1)), [])
+  const vive = spento ? [...viveFra(playhead - 0.2, playhead + PRIMA)].join() : ''
 
-  /** Vero se dalla traccia non deve uscire alcun suono. */
-  const zittita = (track) =>
-    track.muted || (soloAudio && !(track.kind === 'audio' && track.solo))
-
-  /** Vero se la traccia non finisce nell'immagine composta. */
-  const invisibile = (track) =>
-    track.kind === 'video' && (track.hidden || (soloVideo && !track.solo))
-
-  /**
-   * Clip attive al tempo t, dal fondo verso l'alto come nel render.
-   *
-   * Nascosta e non-suona sono condizioni separate: una traccia video nascosta
-   * porta comunque il suo audio nel mix, quindi la clip resta viva e si spegne
-   * solo l'immagine. Toglierla del tutto farebbe sparire un suono che nel file
-   * finale c'e'.
-   */
-  const visibili = (t) => {
+  const attivi = useMemo(() => {
+    if (!box) return []
+    const ids = new Set(vive.split(','))
+    const tracks = project?.tracks || []
+    const solo = tracks.some(t => t.kind === 'video' && t.solo)
     const out = []
-    let livello = 0
-    for (const track of project?.tracks || []) {
-      // le tracce video si impilano nell'ordine della lista: la prima sta in fondo
-      const z = track.kind === 'video' ? livello++ : -1
+    for (const [z, track] of tracks.entries()) {
+      if (track.kind !== 'video' || track.hidden || (solo && !track.solo)) continue
       for (const c of track.clips) {
-        if (c.enabled === false) continue
-        // le riprese che stanno per entrare si caricano prima, ferme e invisibili
-        // sul loro attacco: montarle allo stacco lasciava un buco nero a ogni taglio
-        const presto = c.type === 'media' && t < c.start - 1e-6 && t > c.start - ANTICIPO
-        if (!presto && (t < c.start - 1e-6 || t > c.end + 1e-6)) continue
-        out.push({ clip: c, track, z, disegna: !invisibile(track), presto })
+        if (spento ? ids.has(c.id) && c.end > playhead - 0.2 && c.start < playhead + PRIMA
+          : c.enabled !== false && playhead >= c.start - 1e-6 && playhead < c.end) out.push({ clip: c, z })
       }
     }
     // stesso ordine del compilatore (graph.build_video), altrimenti l'anteprima
@@ -174,152 +122,74 @@ export default function LivePlayer({
       if (grafica(a) !== grafica(b)) return grafica(a) - grafica(b)
       return b.clip.start - a.clip.start
     })
+  }, [spento, box, project, playhead, vive])
+
+  /** La pagina al suo istante; un messaggio solo quando il tempo cambia. */
+  const manda = (clip, tLocale, misura) => {
+    const fr = frames.current.get(clip.id)
+    const tl = Math.max(0, Math.min(clip.duration, tLocale))
+    if (!fr?.contentWindow || inviati.current.get(clip.id) === tl) return
+    inviati.current.set(clip.id, tl)
+    fr.contentWindow.postMessage({ vedit: 'seek', t: tl, misura }, '*')
+  }
+  const disponi = (clip, el, tLocale) => {
+    const tr = clip.transform || {}
+    const x = sampleKf(tr.x ?? 0, tLocale) * box.k
+    const y = sampleKf(tr.y ?? 0, tLocale) * box.k
+    const s = sampleKf(tr.scale ?? 1, tLocale)
+    const rot = sampleKf(tr.rotation ?? 0, tLocale)
+    const op = sampleKf(tr.opacity ?? 1, tLocale) * opacitaClip(clip, tLocale)
+    const specchio = (clip.effects || []).find((e) => e.type === 'mirror' && e.enabled !== false)
+    const sx = specchio?.params?.horizontal ? -s : s
+    const sy = specchio?.params?.vertical ? -s : s
+    el.style.transform = `translate(${x}px, ${y}px) scale(${sx}, ${sy}) rotate(${rot}deg)`
+    el.style.opacity = String(op)
   }
 
-  // ---- ciclo di aggiornamento ----------------------------------------------
-  useEffect(() => {
-    let vivo = true
-    let ultimoAvviso = null
-    let ultimoSeek = 0
-    // l'orologio si fissa solo quando parte la riproduzione: da li' in avanti
-    // il tempo lo detta l'orologio della macchina, non i nostri aggiornamenti
-    const da = playing && raggiunto.current != null && Math.abs(raggiunto.current - testina.current) < 0.3 * velocita
-      ? raggiunto.current : testina.current
-    orologio.current = { da: performance.now(), a: da }
-    let fermoDa = 0          // fotogrammi passati senza che cambi niente
-    let ultimoT = null
-    let ultimiIds = null
-
-    const passo = () => {
-      if (!vivo) return
-      const o = orologio.current
-      const t = playing
-        ? Math.min(duration, o.a + ((performance.now() - o.da) / 1000) * velocita)
-        : testina.current
-      raggiunto.current = playing ? t : null
-
-      const c = cicloRef.current
-      if (playing && c && c.b - c.a > 0.1 && t >= Math.min(c.b, duration) - 1e-3) {
-        orologio.current = { da: performance.now(), a: c.a }
-        seek(c.a, true)
-        requestAnimationFrame(passo)
-        return
-      }
-
-      if (playing && t >= duration - 1e-3) { setPlaying(false); seek(duration) }
-
-      const ora = visibili(t)
-      const ids = ora.map((v) => v.clip.id).join('|')
-      if (ids !== attiviRef.current) {
-        attiviRef.current = ids
-        setAttivi(ora)
-      }
-      // Da fermi e senza novita' non c'e' niente da rifare: si controlla ancora
-      // qualche volta (un video che finisce di caricarsi va riportato al punto),
-      // poi due volte al secondo. Prima si riscrivevano stili e tempi di ogni
-      // clip sessanta volte al secondo anche con l'editor lasciato aperto.
-      if (!playing && t === ultimoT && ids === ultimiIds) {
-        fermoDa++
-        if (fermoDa > 30 && fermoDa % 30) { requestAnimationFrame(passo); return }
-      } else fermoDa = 0
-      ultimoT = t
-      ultimiIds = ids
-
-      // gli effetti del master toccano tutto il quadro, e il CSS non li rifa'
-      let approssimato = (project?.master?.effects || []).some((e) => e.enabled !== false)
-      for (const { clip, track, disegna, presto } of ora) {
+  // In riproduzione comanda il tempo del video, a ogni fotogramma e senza passare da React.
+  useLayoutEffect(() => {
+    if (!orologio) return
+    const fps = Number(project?.settings?.fps) || 30
+    orologio.current = spento && box ? (t) => {
+      const ora = Math.floor(t * fps + 1e-3) / fps
+      const qui = viveA(t)
+      for (const { clip } of attivi) {
         const el = elementi.current.get(clip.id)
-        if (!el) continue
-        if (presto) {
-          if (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') {
-            if (!el.paused) el.pause()
-            if (Math.abs(el.currentTime - (clip.in || 0)) > 0.05) el.currentTime = clip.in || 0
-          }
-          if (el.style) el.style.opacity = '0'
-          continue
-        }
-        if (disegna && !fedele(clip)) approssimato = true
-
-        const tLocale = t - clip.start
-        const speed = Math.abs(clip.speed || 1)
-
-        if (clip.type === 'html') {
-          // un messaggio solo quando il tempo cambia: da fermi l'iframe non
-          // lavora, in riproduzione avanza a passi di fotogramma come al render
-          const fr = frames.current.get(clip.id)
-          const tl = Math.max(0, Math.min(clip.duration, tLocale))
-          if (fr?.contentWindow && inviati.current.get(clip.id) !== tl) {
-            inviati.current.set(clip.id, tl)
-            fr.contentWindow.postMessage({ vedit: 'seek', t: tl, misura: !playing }, '*')
-          }
-        }
-
-        if (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') {
-          // oltre la fine del file il browser si ferma all'ultimo fotogramma:
-          // chiedergli di piu' lo faceva cercare all'infinito
-          const dentro = Math.min((clip.in || 0) + tLocale * speed, el.duration || Infinity)
-          // il riallineamento costa un seek: si fa solo quando la deriva si
-          // vede, altrimenti la riproduzione singhiozza a ogni fotogramma
-          if (Math.abs(el.currentTime - dentro) > (playing ? 0.15 * Math.max(1, velocita) : 0.02)) el.currentTime = dentro
-          const r = Math.min(16, Math.max(0.0625, speed * velocita))
-          if (el.playbackRate !== r) el.playbackRate = r
-          if (playing && el.paused) el.play().catch(() => {})
-          if (!playing && !el.paused) el.pause()
-
-          const gain = sampleKf(clip.audio?.gain_db ?? 0, tLocale)
-          el.muted = zittita(track) || (clip.audio?.mute ?? false)
-          // il volume della traccia e' animabile e il cursore arriva a 2x:
-          // HTMLMediaElement accetta solo 0..1 e su un valore fuori scala lancia,
-          // fermando il ciclo di aggiornamento e con esso tutta l'anteprima
-          // tempi come in graph.py: il volume della traccia sulla clip, il master sulla timeline
-          const vol = dbToVol(gain) * sampleKf(track.volume ?? 1, tLocale)
-            * sampleKf(project?.master?.volume ?? 1, t)
-            * opacitaAudio(clip, tLocale)
-          el.volume = Math.min(1, Math.max(0, vol)) || 0
-        }
-
-        if (el.style && box) {
-          const tr = clip.transform || {}
-          const x = sampleKf(tr.x ?? 0, tLocale) * box.k
-          const y = sampleKf(tr.y ?? 0, tLocale) * box.k
-          const s = sampleKf(tr.scale ?? 1, tLocale)
-          const rot = sampleKf(tr.rotation ?? 0, tLocale)
-          // traccia nascosta o esclusa da un solo: resta viva per l'audio ma
-          // non deve comparire nell'immagine
-          const op = disegna
-            ? sampleKf(tr.opacity ?? 1, tLocale) * opacitaClip(clip, tLocale)
-            : 0
-          const specchio = (clip.effects || []).find((e) => e.type === 'mirror' && e.enabled !== false)
-          const sx = specchio?.params?.horizontal ? -s : s
-          const sy = specchio?.params?.vertical ? -s : s
-          el.style.transform = `translate(${x}px, ${y}px) scale(${sx}, ${sy}) rotate(${rot}deg)`
-          el.style.opacity = String(op)
-          const f = filtroCss(clip, box.k)
-          if (el.style.filter !== f) el.style.filter = f
-          const mb = BLEND_CSS[clip.blend] || 'normal'
-          if (el.style.mixBlendMode !== mb) el.style.mixBlendMode = mb
-        }
+        if (!el || clip.type !== 'html') continue
+        const si = ora >= clip.start - 1e-6 && ora < clip.end - 1e-6 && qui.includes(clip.id)
+        el.style.visibility = si ? 'visible' : 'hidden'
+        manda(clip, ora - clip.start, false)
+        disponi(clip, el, Math.max(0, ora - clip.start))
       }
+    } : null
+  })
 
-      if (approssimato !== ultimoAvviso) {
-        ultimoAvviso = approssimato
-        onApprossimato?.(approssimato)
+  useLayoutEffect(() => {
+    if (spento || !box) return
+    let approssimato = (project?.master?.effects || []).some(e => e.enabled !== false)
+    for (const { clip } of attivi) {
+      const el = elementi.current.get(clip.id)
+      if (!fedele(clip)) approssimato = true
+      if (!el) continue
+      const tLocale = playhead - clip.start
+      if (clip.type === 'html') {
+        manda(clip, tLocale, true)
+        el.style.visibility = 'visible'
       }
-
-      // la testina si aggiorna a ~10 Hz: a ogni fotogramma vorrebbe dire
-      // ridisegnare mezza interfaccia sessanta volte al secondo
-      if (playing && performance.now() - ultimoSeek > 100) {
-        ultimoSeek = performance.now()
-        seek(t, true)
+      if (el.tagName === 'VIDEO' && el.readyState >= 1) {
+        const dentro = Math.min((clip.in || 0) + tLocale * Math.abs(clip.speed || 1), el.duration || Infinity)
+        if (Math.abs(el.currentTime - dentro) > 0.001) el.currentTime = dentro
       }
-      requestAnimationFrame(passo)
+      if (el.style && box) {
+        disponi(clip, el, tLocale)
+        const f = filtroCss(clip, box.k)
+        if (el.style.filter !== f) el.style.filter = f
+        const mb = BLEND_CSS[clip.blend] || 'normal'
+        if (el.style.mixBlendMode !== mb) el.style.mixBlendMode = mb
+      }
     }
-
-    const id = requestAnimationFrame(passo)
-    return () => { vivo = false; cancelAnimationFrame(id) }
-    // playhead di proposito fuori: si legge da testina.current
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project, playing, duration, box, seek, setPlaying, velocita])
+    onApprossimato?.(approssimato)
+  }, [attivi, playhead, box, spento, project, pronti, onApprossimato])
 
   // le clip sparite dal DOM non devono restare in memoria
   useEffect(() => {
@@ -349,18 +219,14 @@ export default function LivePlayer({
         }
         inviati.current.delete(id)
         if (d.vedit === 'reload') setRicariche((r) => ({ ...r, [id]: (r[id] || 0) + 1 }))
+        else setPronti(n => n + 1)
       }
     }
     window.addEventListener('message', ascolta)
     return () => window.removeEventListener('message', ascolta)
   }, [pw, ph])
 
-  const media = Object.fromEntries((project?.media || []).map((m) => [m.id, m]))
-  // `attivi` cambia solo quando cambia l'insieme delle clip visibili: le clip
-  // vanno riprese dal progetto di adesso, se no testo, colore, fit e html
-  // restavano quelli di quando la clip e' entrata sotto la testina
-  const fresche = new Map()
-  for (const tr of project?.tracks || []) for (const c of tr.clips) fresche.set(c.id, c)
+  const media = useMemo(() => Object.fromEntries((project?.media || []).map(m => [m.id, m])), [project?.media])
   const registra = (id) => (el) => { if (el) elementi.current.set(id, el); else elementi.current.delete(id) }
   const registraFrame = (id) => (el) => {
     if (el) frames.current.set(id, el)
@@ -371,18 +237,13 @@ export default function LivePlayer({
     <div className="live" ref={hostRef}>
       {box && (
         <div className="livecanvas" ref={tela} style={{ width: box.w, height: box.h }}>
-          {attivi.map(({ clip: vecchia, track }) => {
-            const clip = fresche.get(vecchia.id) || vecchia
+          {attivi.map(({ clip }, n) => {
             const m = clip.media ? media[clip.media] : null
             const chiave = clip.id
-            if (track.kind === 'audio') {
-              return <audio key={chiave} ref={registra(chiave)} src={api.streamUrl(clip.media, m)}
-                preload="auto" />
-            }
             if (clip.type === 'html') {
               return (
                 <div key={`${chiave}:${ricariche[clip.id] || 0}`} ref={registra(chiave)}
-                  className="livelayer livehtml">
+                  className="livelayer livehtml" style={spento || viveA(playhead).includes(clip.id) ? { zIndex: 6 + n } : undefined}>
                   <iframe ref={registraFrame(chiave)} title={clip.name || 'html'}
                     // allow-scripts senza allow-same-origin: la pagina gira in
                     // un'origine opaca, non tocca l'editor ne' le sue API
@@ -405,13 +266,15 @@ export default function LivePlayer({
             }
             return (
               <video key={chiave} ref={registra(chiave)} className="livelayer"
-                src={api.streamUrl(clip.media, m)} preload="auto" playsInline
+                src={api.streamUrl(clip.media, m)} preload="metadata" playsInline muted
+                onLoadedMetadata={() => setPronti(n => n + 1)}
                 style={{ objectFit: fitCss(clip.fit), ...nativo(clip, m, box) }} />
             )
           })}
           {/* da fermi, dove il CSS non basta: il fotogramma vero di ffmpeg sopra
               a tutto, cosi' glitch, warp e LUT si giudicano senza cambiare modo */}
-          {esatto && <img className="livelayer liveesatto" src={esatto} alt="" />}
+          {strato}
+          {esatto && <img className="livelayer liveesatto" style={{ zIndex: 99 }} src={esatto} alt="" />}
         </div>
       )}
       {/* fuori dal canvas, che taglia: le maniglie stanno anche oltre il bordo */}
@@ -432,27 +295,24 @@ const nativo = (clip, m, box) => {
   return { inset: 'auto', width: w, height: h, left: (box.w - w) / 2, top: (box.h - h) / 2 }
 }
 
-/** Le dissolvenze valgono anche sull'audio, come nel render. */
-function opacitaAudio(clip, tLocale) {
-  const a = clip.audio || {}
-  let v = 1
-  if (a.fade_in > 0) v *= Math.min(1, tLocale / a.fade_in)
-  if (a.fade_out > 0) v *= Math.min(1, Math.max(0, (clip.duration - tLocale) / a.fade_out))
-  return Math.max(0, Math.min(1, v))
-}
+/** Un colore del progetto con la sua opacita'. */
+const velo = (c, a) => `${aHex(c || 'black') || '#000000'}${Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0')}`
 
 const Testo = ({ clip, k, ref2 }) => {
   const t = clip.text || {}
+  const famiglia = useFamiglia(t.font)
   return (
     // stessi margini del render (graph._drawtext): 6% dal bordo a cui e' allineato
     <div ref={ref2} className="livelayer livetext" data-livello={clip.id}
       style={{ justifyItems: { left: 'start', right: 'end' }[t.align] || 'center', padding: '0 6%' }}>
       <span style={{
+        fontFamily: famiglia,
         fontSize: (t.font_size || 64) * k,
         color: t.color || 'white',
         textAlign: t.align || 'center',
         WebkitTextStroke: t.border_width ? `${t.border_width * k}px ${t.border_color || 'black'}` : undefined,
-        background: t.box ? `rgba(0,0,0,${t.box_opacity ?? 0.5})` : undefined,
+        background: t.box ? velo(t.box_color, t.box_opacity ?? 0.5) : undefined,
+        textShadow: t.shadow_x || t.shadow_y ? `${t.shadow_x * k}px ${t.shadow_y * k}px 0 ${aHex(t.shadow_color) || 'black'}` : undefined,
         padding: t.box ? (t.box_padding ?? 20) * k : undefined,
         margin: t.box ? -(t.box_padding ?? 20) * k : undefined,
         whiteSpace: 'pre',      // il render non va a capo da solo: l'anteprima nemmeno

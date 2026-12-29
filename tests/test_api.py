@@ -84,7 +84,9 @@ def test_frame_e_anteprima(client, tmp_path, assets):
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     assert len(r.content) > 1000
 
-    r = client.get("/api/preview", params={"start": 0.0, "duration": 1.0, "height": 180})
+    mappa = client.get("/api/monitor", params={"t": 0}).json()
+    assert [x[:3] for x in mappa["video"]] == [[0, 0.0, 2.0]]
+    r = client.get(f"/api/monitor/{mappa['video'][0][3]}")
     assert r.status_code == 200 and r.headers["content-type"] == "video/mp4"
     assert len(r.content) > 1000
 
@@ -153,25 +155,6 @@ def test_upload_da_drag_and_drop(client, tmp_path, assets):
     m = body["project"]["media"][0]
     assert m["folder"] == "trascinati"
     assert (tmp_path / "media" / "green.mp4").exists()
-
-
-@pytest.mark.slow
-def test_prefetch_segmento(client, tmp_path, assets):
-    _create(client, tmp_path)
-    mid = client.post("/api/op/import_media", json={"paths": [assets["red"]]}).json()["result"][0]["id"]
-    client.post("/api/op/add_clip", json={"media_id": mid, "duration": 3.0})
-
-    assert client.post("/api/preview/prefetch",
-                       params={"start": 1.0, "duration": 1.0, "height": 90}).json()["avviato"]
-    # oltre la fine non c'e' niente da preparare
-    assert client.post("/api/preview/prefetch", params={"start": 99.0}).json().get("skip")
-
-    for _ in range(60):
-        r = client.get("/api/preview", params={"start": 1.0, "duration": 1.0, "height": 90})
-        if r.status_code == 200:
-            break
-        time.sleep(0.5)
-    assert r.status_code == 200
 
 
 @pytest.mark.slow
@@ -316,33 +299,6 @@ def test_reset_del_browser_non_stampa_traceback():
     vero = ValueError("vero")
     api._zitto_su_reset(Loop(), {"exception": vero})
     assert visti == [vero]
-
-
-@pytest.mark.slow
-def test_segmento_sopravvive_a_una_modifica_lontana(client, tmp_path, assets):
-    """La cache dei segmenti segue il contenuto, non la revisione del progetto."""
-    _create(client, tmp_path)
-    mid = client.post("/api/op/import_media", json={"paths": [assets["red"]]}).json()["result"][0]["id"]
-    vicina = client.post("/api/op/add_clip", json={"media_id": mid, "duration": 1.0}).json()["result"]["id"]
-    lontana = client.post("/api/op/add_clip",
-                          json={"media_id": mid, "start": 5.0, "duration": 1.0}).json()["result"]["id"]
-
-    def segmenti():
-        return set(api_mod._preview_dir().glob("s_*.mp4"))
-
-    seg = {"start": 0.0, "duration": 1.0, "height": 90}
-    assert client.get("/api/preview", params=seg).status_code == 200
-    prima = segmenti()
-
-    # modifica fuori dal tratto: stesso file, niente render
-    client.post("/api/op/set_transform", json={"clip_id": lontana, "x": 40})
-    assert client.get("/api/preview", params=seg).status_code == 200
-    assert segmenti() == prima
-
-    # modifica dentro il tratto: segmento nuovo
-    client.post("/api/op/set_transform", json={"clip_id": vicina, "x": 40})
-    assert client.get("/api/preview", params=seg).status_code == 200
-    assert len(segmenti() - prima) == 1
 
 
 def test_potatura_tiene_i_recenti(tmp_path):

@@ -539,15 +539,9 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
             <input type="number" step="0.1" value={end} onChange={(e) => setEnd(+e.target.value)} />
           </div><span /></div>
       )}
-      <div className="hint" style={{ marginTop: 10 }}>
-        The extension picks the container: .mp4 .mov .mkv .mxf .webm .gif .mp3 .wav<br />
-        Exporting to a different format than the project ({project?.settings?.resolution}),
-        clips set to <b>fit: cover</b> fill the frame cropping the sides; with <b>contain</b> they keep the bars.
-      </div>
-
       {onTimeline && (
         <div className="timeline-scambio">
-          <div className="row"><label>Timeline</label>
+          <div className="row" title="The edit itself, to open in another program with the original files. Effects, colour and text stay in vedit"><label>Timeline</label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {[['.fcpxml', 'FCPXML', 'Final Cut and DaVinci Resolve, every track'],
                 ['.otio', 'OTIO', 'OpenTimelineIO: Resolve, Premiere, Avid, every track'],
@@ -557,11 +551,6 @@ export function RenderDialog({ project, path, job, onStart, onClose, onTimeline,
                   {nome}</button>
               ))}
             </div><span /></div>
-          <div className="hint">
-            No re-encoding: the edit (cuts, positions, dissolves) to open in another program
-            with the original files, written next to the file above. Effects, colour and text
-            stay in vedit; to take them along, export to ProRes or DNxHR first.
-          </div>
         </div>
       )}
 

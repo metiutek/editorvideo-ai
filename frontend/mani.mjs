@@ -50,6 +50,7 @@ function progettoDiProva() {
 }
 
 const STATE = progettoDiProva()
+STATE.effects.push({ name: 'fx2', kind: 'video', label: 'Secondo', desc: '', params: [] })
 STATE.effects.push({ name: 'eq', kind: 'audio', label: 'EQ', desc: '', params: [] })
 STATE.project.markers = [{ id: 'k1', t: 4, duration: 0, note: 'nota', kind: 'nota', color: '#FFC107' }]
 
@@ -231,19 +232,83 @@ const piste = () => root.querySelectorAll('.timeline .clip').length
 await prova('pagina Audio: mixer, effetti audio, tracce che suonano', async () => {
   await pagina('Audio')
   const testo = root.querySelector('.effetti')?.textContent || ''
-  if (testo.includes('Transitions') || !testo.includes('Audio effects')) return 'cartelle sbagliate'
+  if (testo.includes('Transitions') || !root.querySelector('.effetti .preset[data-voce="effect:audio:eq"]')) return 'cartelle sbagliate'
   return schede().includes('Mixer') && !schede().includes('Scopes') && !!clip('c6')
 })
-await prova('pagina Video: niente tracce audio, "All tracks" le riporta', async () => {
-  await pagina('Video')
+await prova('pagina Effects: niente tracce audio, "All tracks" le riporta', async () => {
+  await pagina('Effects')
+  if (!root.querySelector('.nodi')) return 'non si apre sui nodi'
+  bottone('.segmento', 'Timeline').click(); await pausa()
   if (clip('c6') || !clip('c1')) return 'tracce sbagliate'
   bottone('.app, body, #root', 'All tracks')?.click(); await pausa()
   const ok = !!clip('c6')
   bottone('#root', 'All tracks')?.click(); await pausa()
   return ok || 'non tornano'
 })
+// i nodi: c1 con due effetti sotto la testina, un titolo sopra
+const cambiaProgetto = async (fn) => {
+  STATE.project = JSON.parse(JSON.stringify(STATE.project)); fn(STATE.project)
+  await premi('n'); await premi('z', { ctrl: true })     // qualunque operazione riporta il documento
+  ops.length = 0
+}
+const nodo = (id) => root.querySelector(`[data-nodo="${id}"]`)
+/** Il centro di un filo, in pixel di schermo. */
+const filo = (n) => {
+  const [, x, y, z] = /translate\((.+)px, (.+)px\) scale\((.+)\)/.exec(root.querySelector('.nodi-piano').style.transform).map(Number)
+  const b = root.querySelectorAll('.nodi-piu')[n].style
+  return [x + parseFloat(b.left) * z, y + parseFloat(b.top) * z]
+}
+await prova('nodi: la catena sotto la testina, ognuno con la sua immagine', async () => {
+  await vaiA(0); bottone('.segmento', 'Nodes').click()
+  await cambiaProgetto((p) => {
+    p.tracks[0].clips[0].effects = [{ i: 0, type: 'color', enabled: true, params: {} }, { i: 1, type: 'fx2', enabled: true, params: {} }]
+  })
+  const nomi = [...root.querySelectorAll('.nodo')].map((n) => n.dataset.nodo).join()
+  return nomi === 's:c1,e:c1:0,e:c1:1,t:c1,uscita' || nomi
+})
+await prova('nodi: un clic sceglie il nodo e l inspector mostra solo quello', async () => {
+  await punta(nodo('e:c1:1'), 'pointerdown', 10, 10); await punta(W, 'pointerup', 10, 10); await pausa()
+  const carte = [...root.querySelectorAll('.inspector .effect')]
+  return ops.length === 0 && carte.length === 1 && carte[0].textContent.includes('Secondo') && !!carte[0].querySelector('.dosaggio')
+})
+await prova('nodi: la maschera nasce da un clic', async () => {
+  bottone('.maschere', 'Ellipse').click(); await pausa()
+  return ops.length === 1 && ultima('update_effect', (a) => a.clip_id === 'c1' && a.index === 1 && a.mask.shape === 'ellipse' && a.mask.w === 768)
+})
+await prova('nodi: trascinato su un altro filo cambia posto', async () => {
+  await trascina(nodo('e:c1:1'), [300, 300], filo(0))
+  return ops.length === 1 && ultima('move_effect', (a) => a.clip_id === 'c1' && a.index === 1 && a.to === 0)
+})
+await prova('nodi: V mostra quel passo sul monitor, Canc toglie solo il nodo', async () => {
+  await punta(nodo('e:c1:0'), 'pointerdown', 10, 10); await punta(W, 'pointerup', 10, 10)
+  await premi('v')
+  if (!root.querySelector('.badge.prova')?.textContent.includes('Correzione')) return 'niente vista'
+  await premi('v')
+  if (root.querySelector('.badge.prova')) return 'non torna al finale'
+  await premi('Delete')
+  return ops.length === 1 && ultima('remove_effect', (a) => a.clip_id === 'c1' && a.index === 0)
+})
+await prova('nodi: "+" sul filo aggiunge proprio li', async () => {
+  root.querySelectorAll('.nodi-piu')[1].click(); await pausa()
+  const voce = root.querySelector('.nodi-cerca .fxcard')
+  if (!voce) return 'niente elenco'
+  voce.click(); await pausa()
+  return ops.length === 1 && ultima('add_effect', (a) => a.clip_id === 'c1' && a.index === 1)
+})
+await prova('nodi: un effetto dal browser va dopo il nodo scelto', async () => {
+  await punta(nodo('s:c1'), 'pointerdown', 10, 10); await punta(W, 'pointerup', 10, 10); await pausa()
+  root.querySelector('.effetti .preset[data-voce^="effect"]').click(); await pausa()
+  return ops.length === 1 && ultima('add_effect', (a) => a.clip_id === 'c1' && a.index === 0)
+})
+await prova('nodi: la maschera si tira sul monitor', async () => {
+  await cambiaProgetto((p) => { p.tracks[0].clips[0].effects[0].mask = { shape: 'ellipse', x: 600, y: 300, w: 600, h: 300, feather: 0.3, invert: false } })
+  const a = g()?.querySelector('.g-area')
+  if (!a) return 'niente area'
+  await trascina(a, [300, 150], [330, 160])
+  return ops.length === 1 && ultima('update_effect', (x) => x.index === 0 && x.mask.x === 690 && x.mask.y === 330 && !x.params)
+})
 await prova('pagina Color: la correzione parte dalla clip sotto la testina', async () => {
-  await premi('Escape'); await vaiA(1); await premi('4', { alt: true })
+  await premi('Escape'); await vaiA(1); await premi('3', { alt: true })
   const b = bottone('#root', 'Start grading')
   if (!b) return 'niente pannello'
   b.click(); await pausa()
@@ -254,10 +319,10 @@ await prova('pagina Deliver: l esportazione e gia li', async () => {
   return !!root.querySelector('.esporta-pagina') && !root.querySelector('.dialog')
 })
 await prova('Edit torna com era e la pagina si ricorda', async () => {
-  await pagina('Titles')
-  if (localStorage.getItem('vedit.pagina') !== 'titoli') return 'non ricordata'
+  await pagina('Effects')
+  if (localStorage.getItem('vedit.pagina') !== 'effetti') return 'non ricordata'
   await pagina('Edit')
-  return schede().includes('Assistant') && schede().includes('Scopes') && piste() === 7
+  return schede().includes('Assistant') && !schede().includes('Scopes') && piste() === 7
 })
 
 if (errori.length) console.log('errori:\n' + [...new Set(errori)].slice(0, 5).join('\n'))

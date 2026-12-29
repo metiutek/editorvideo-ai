@@ -196,16 +196,6 @@ export function natura(clip, project) {
 }
 
 /**
- * Quando la diretta lascia il posto al fotogramma calcolato da ffmpeg: da
- * fermi, dove il browser non sa rifare quello che c'e' (glitch, warp, LUT...),
- * e solo quando il fotogramma pronto e' quello della testina — uno vecchio
- * mentre si trascina mostrerebbe l'istante sbagliato.
- */
-export function mostraEsatto({ diretta, prova, approssimato, playing, url, pending }) {
-  return !!(diretta && !prova && approssimato && !playing && url && !pending)
-}
-
-/**
  * Il progetto come lo vede l'anteprima mentre si scrive un testo: la bozza
  * dell'inspector o del monitor (`{ id, text: {...}, transform: {...} }`) sopra al documento del server, che
  * arriva solo quando la modifica e' partita. Senza, il monitor restava fermo
@@ -223,7 +213,9 @@ export function conRitocco(project, ritocco) {
       clips: tr.clips.map((c) => (c.id === ritocco.id
         ? { ...c,
             ...(ritocco.text ? { text: { ...(c.text || {}), ...ritocco.text } } : {}),
-            ...(ritocco.transform ? { transform: { ...(c.transform || {}), ...ritocco.transform } } : {}) } : c)),
+            ...(ritocco.transform ? { transform: { ...(c.transform || {}), ...ritocco.transform } } : {}),
+            ...(ritocco.effetto ? { effects: (c.effects || []).map((e, i) => (i === ritocco.effetto.index
+              ? { ...e, params: { ...e.params, ...ritocco.effetto.params } } : e)) } : {}) } : c)),
     }
   })
   return trovato ? { ...project, tracks } : project

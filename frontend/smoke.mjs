@@ -84,10 +84,9 @@ globalThis.self = dom.window
 globalThis.WebSocket = class { close() {} }
 globalThis.ResizeObserver = class { observe() {} disconnect() {} }
 globalThis.localStorage = {
-  // si parte in "fedele": i controlli sull'anteprima renderizzata devono
-  // vedere quel percorso. La diretta si prova dopo, con l'interruttore.
+  // La vecchia preferenza Live non deve riattivare un secondo lettore.
   // il pannello di destra parte sull'assistente; qui si provano le proprieta'
-  _d: { 'vedit.diretta': 'no', 'vedit.destra': 'props' },
+  _d: { 'vedit.monitor': 'live', 'vedit.destra': 'props' },
   getItem(k) { return this._d[k] ?? null }, setItem(k, v) { this._d[k] = String(v) },
 }
 
@@ -167,11 +166,17 @@ const html = root.innerHTML
 clip.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, clientX: 40, clientY: 40 }))
 dom.window.document.dispatchEvent(new dom.window.PointerEvent('pointerup', { bubbles: true }))
 await new Promise((r) => setTimeout(r, 150))
-const afterClick = root.innerHTML
+// una scheda alla volta: qui si guardano tutte
+const schedaClip = async (nome) => {
+  [...root.querySelectorAll('.schede-clip button')].find((b) => b.textContent.startsWith(nome)).dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+  await new Promise((r) => setTimeout(r, 30))
+}
+let afterClick = root.querySelector('.schede-clip button.on')?.textContent === 'Video' ? root.innerHTML : ''
+for (const s of ['Effects', 'Timing', 'Video']) { await schedaClip(s); afterClick += root.innerHTML }
 
 const checks = [
   ['il + dei media apre la selezione file multipla del sistema', pickerOpened && picker.multiple],
-  ['selezione clip', afterClick.includes('Position X')],
+  ['selezione clip', afterClick.includes('Position')],
   ['pannello transizione', afterClick.includes('>Transition<')],
   ['tipi di transizione', afterClick.includes('Wipe right')],
   // il riquadro di trasformazione dipende dal layout dell'immagine, che jsdom
@@ -231,41 +236,19 @@ const conFotogramma = righe.filter((r) => {
 })
 const conOnda = righe.filter((r) => r.querySelector('.thumb.onda i'))
 
-// ---- riproduzione in diretta -----------------------------------------------
-// In diretta la composizione la fa il browser sui proxy: nessun fotogramma
-// renderizzato, nessun segmento da preparare. E' il motivo per cui esiste.
-const interruttore = [...root.querySelectorAll('.transport .modo')][0]
-const modoPrima = interruttore?.textContent.trim()
-interruttore?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
-await new Promise((r) => setTimeout(r, 200))
-
-const primaDiretta = chiamate.length
-const fotogrammiPrima = richieste().length
-const livelli = [...root.querySelectorAll('.livecanvas .livelayer')]
-const conSorgente = livelli.filter((l) => (l.getAttribute('src') || '').includes('/api/media/'))
-
-// si lascia scorrere un momento: non deve partire nessun render
-await new Promise((r) => setTimeout(r, 250))
-const chiesteDopo = chiamate.slice(primaDiretta)
-  .filter((c) => c.url.includes('/api/preview') || c.url.includes('/api/frame'))
-const fotogrammiDopo = richieste().length - fotogrammiPrima
-
-checks.push(
-  ['diretta: l interruttore cambia modo', modoPrima === 'Exact'
-    && interruttore?.textContent.trim() === 'Live'],
-  ['diretta: compone con i media veri', conSorgente.length > 0],
-  ['diretta: non renderizza niente', chiesteDopo.length === 0 && fotogrammiDopo === 0],
-)
+checks.push(['monitor: nessun selettore di riproduzione approssimata',
+  !root.querySelector('.transport .modo') && !root.textContent.includes('Live preview')])
 
 // ---- catalogo degli effetti ------------------------------------------------
 // Si apre da "Add effect". Ogni effetto deve avere la sua icona: una riga senza
 // disegno resta disallineata dalle altre.
+await schedaClip('Effects')
 const aggiungiFx = root.querySelector('.aggiungi-fx')
 aggiungiFx.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
 await new Promise((r) => setTimeout(r, 60))
 const schede = [...root.querySelectorAll('.fxcard')]
 const attesi = FAKE['/api/state'].effects.length
-const senzaIcona = schede.filter((c) => !c.querySelector('svg'))
+const senzaIcona = schede.filter((c) => !c.querySelector('svg, img'))
 
 // Col mouse sopra si vede l'anteprima, ma l'effetto non si applica: deve
 // partire una richiesta di fotogramma con effect=, e nessuna operazione.
@@ -314,64 +297,48 @@ schedaLib?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
 await new Promise((r) => setTimeout(r, 60))
 /** Apre solo la cartella chiesta e ne restituisce le righe. */
 const cartella = async (nome) => {
-  for (const c of [...root.querySelectorAll('.albero-cartella')]) {
-    if ((c.getAttribute('aria-expanded') === 'true') !== c.textContent.startsWith(nome)) {
-      c.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
-      await new Promise((r) => setTimeout(r, 30))
-    }
-  }
+  const c = [...root.querySelectorAll('.cartelle button')].find((b) => b.textContent === nome)
+  c.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+  await new Promise((r) => setTimeout(r, 30))
   return [...root.querySelectorAll('.preset')]
 }
 const fx = FAKE['/api/state'].effects
 for (const [nome, quante] of [
-  ['Video effects', fx.filter((e) => e.kind === 'video').length],
-  ['Audio effects', fx.filter((e) => e.kind === 'audio').length],
-  ['Looks', lib.video.length], ['Audio presets', lib.audio.length], ['Transitions', lib.transitions.length]]) {
+  ['Effects', fx.filter((e) => e.kind === 'video').length],
+  ['Audio', fx.filter((e) => e.kind === 'audio').length + lib.audio.length],
+  ['Looks', lib.video.length], ['Transitions', lib.transitions.length]]) {
   if (!quante) continue
   const righe = await cartella(nome)
   voci += righe.length
   if (righe.length !== quante) senzaIconaLib.push(`${nome}: ${righe.length} voci invece di ${quante}`)
   for (const r of righe) {
-    if (!r.querySelector('svg')) senzaIconaLib.push(`${nome}: ${r.textContent.slice(0, 20)}`)
+    const icona = nome === 'Transitions' ? '.mini-trans' : 'svg, img'
+    if (!r.querySelector(icona)) senzaIconaLib.push(`${nome}: ${r.textContent.slice(0, 20)}`)
   }
 }
-// scegliere e' guardare: un clic non tocca il progetto, il doppio clic applica
+// un clic applica; il secondo clic di un doppio clic non mette un doppione
 const primaScelta = chiamate.length
-const rigaFx = (await cartella('Video effects'))[0]
+const rigaFx = (await cartella('Effects'))[0]
 rigaFx.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
 await new Promise((r) => setTimeout(r, 40))
 const applicati = () => chiamate.slice(primaScelta).filter((c) => c.url.includes('/api/op/add_effect')).length
 const dopoClic = applicati()
-rigaFx.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }))
+rigaFx.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, detail: 2 }))
 await new Promise((r) => setTimeout(r, 60))
-checks.push(['effetti: il clic sceglie, il doppio clic applica', dopoClic === 0 && applicati() === 1])
+checks.push(['effetti: un clic applica, il doppio non raddoppia', dopoClic === 1 && applicati() === 1])
 
 // ---- libreria: grafiche pronte (add_block) ---------------------------------
 const clicGr = (el) => el?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
 const attesaGr = () => new Promise((r) => setTimeout(r, 60))
-const righeGr = await cartella('Titles and graphics')
-clicGr(righeGr.find((r) => r.textContent.includes('Lower third')))
-await attesaGr()
-const modulo = root.querySelector('.blockform')
-const campoNome = modulo?.querySelector('input[type=text]')
+const righeGr = await cartella('Titles')
 const primaBlocco = chiamate.length
-if (campoNome) {
-  const scrivi = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
-  scrivi.call(campoNome, 'Anna Rossi')
-  campoNome.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-  await attesaGr()
-}
-clicGr(modulo?.querySelector('button.primary'))
+clicGr(righeGr.find((r) => r.textContent.includes('Lower third')))
 await attesaGr()
 const addBlock = chiamate.slice(primaBlocco).find((c) => c.url.includes('/api/op/add_block'))
 const corpoBlock = addBlock ? JSON.parse(addBlock.body || '{}') : {}
 checks.push(
   ['grafiche: elenco dei blocchi', righeGr.length === 2],
-  ['grafiche: il modulo mostra i parametri', !!modulo && modulo.querySelectorAll('.campo').length === 2],
-  ['grafiche: aggiungere chiama add_block', !!addBlock],
-  ['grafiche: manda solo cio che e cambiato',
-    corpoBlock.block === 'lower_third' && corpoBlock.vars?.nome === 'Anna Rossi'
-    && !('colore' in (corpoBlock.vars || {}))],
+  ['grafiche: un clic la mette in timeline', corpoBlock.block === 'lower_third'],
 )
 
 // ---- generare immagini e video: il dialogo mostra i servizi e cosa manca ---------
@@ -429,6 +396,8 @@ campo?.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true }))
 await new Promise((r) => setTimeout(r, 60))
 const dopoUscita = chiamate.slice(scriviamo).filter((c) => c.url.includes('/api/op/'))
 
+const conReset = !!root.querySelector('.inspector .reset')
+await schedaClip('Timing')
 const frecce = root.querySelectorAll('.inspector .numfrecce button')
 
 checks.push(
@@ -436,7 +405,7 @@ checks.push(
   ['proprieta: il testo scritto resta', testoTenuto === '12.5'],
   ['proprieta: si conferma uscendo', dopoUscita.length === 1],
   ['proprieta: frecce su e giu', frecce.length >= 2],
-  ['proprieta: tasto per rimettere il valore', !!root.querySelector('.inspector .reset')],
+  ['proprieta: tasto per rimettere il valore', conReset],
 )
 
 // ---- testo di una clip: il monitor lo mostra mentre si scrive ----------------
