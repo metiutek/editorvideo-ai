@@ -864,7 +864,8 @@ the assistant tab ("this project").
 
 **Managing projects** — every project has a `…` menu (start screen, collection workspace,
 top bar): rename (the file and its folder follow), duplicate (same media, fresh chat), move
-into a collection or a folder, delete. Deleting moves the project to the vedit trash, where it
+into a collection or a folder, delete. You can also delete from the trash icon on each row of
+*Open project* and of the start screen, or with *File → Delete project*. Deleting moves the project to the vedit trash, where it
 can be restored for 30 days; media files are never touched. For agents: `project_manage`.
 
 ---

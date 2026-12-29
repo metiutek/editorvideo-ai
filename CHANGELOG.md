@@ -4,6 +4,10 @@ Le voci più recenti stanno in cima.
 
 ## Non rilasciato
 
+- **I progetti si eliminano da dove li si vede**: un cestino su ogni riga di *Open project* e della schermata
+  iniziale, e *File → Delete project*. Chiede conferma, va nel cestino di vedit per 30 giorni, i media restano.
+  Prima c'era solo nel menu `…`. Chat e piani dei progetti non compaiono piu' fra i file da aprire.
+
 ### Il play parte subito, ed e' quello vero
 
 - **Le grafiche HTML girano in tempo reale** sul video esatto. Prima il monitor doveva fotografarle, 24-42

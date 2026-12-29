@@ -88,6 +88,7 @@ globalThis.localStorage = {
   _d: {},
   getItem(k) { return this._d[k] ?? null }, setItem(k, v) { this._d[k] = String(v) },
 }
+const rete = []      // le chiamate che non sono operazioni sul progetto
 const ops = []
 const fine = []      // in che ordine finiscono, non solo in che ordine partono
 let lento = 0
@@ -103,6 +104,8 @@ globalThis.fetch = async (url, opts) => {
     if (op === 'paste_clips' || op === 'duplicate_clips') result = ['c2']
     if (op === 'paste_attributes') result = ['c2']
   }
+  if (opts?.method === 'DELETE') rete.push(String(url))
+  if (path === '/api/browse') return { ok: true, status: 200, json: async () => ({ path: 'C:/v', parent: 'C:/', dirs: [], files: ['vecchio.json', 'vecchio.chat.json'].map((name) => ({ name, path: `C:/v/${name}`, size: 1e5 })) }) }
   const body = path === '/api/state' ? STATE : { result, project: STATE.project, revision: STATE.revision }
   return { ok: true, status: 200, json: async () => body }
 }
@@ -323,6 +326,34 @@ await prova('Edit torna com era e la pagina si ricorda', async () => {
   if (localStorage.getItem('vedit.pagina') !== 'effetti') return 'non ricordata'
   await pagina('Edit')
   return schede().includes('Assistant') && !schede().includes('Scopes') && piste() === 7
+})
+
+const inFinestra = (testo) => [...root.querySelectorAll('.dialog button')].filter((b) => b.textContent.trim() === testo).at(-1)
+const premuto = async (b) => { b.click(); await pausa() }
+await prova('Open project: il cestino di una riga chiede conferma, poi elimina quel progetto e non lo apre', async () => {
+  await premi('o', { ctrl: true })
+  const righe = [...root.querySelectorAll('.browser .item .danger')]
+  if (righe.length !== 1) return `${righe.length} cestini: la chat del progetto non e' un progetto`
+  await premuto(righe[0])
+  if (rete.length) return 'eliminato senza chiedere'
+  await premuto(inFinestra('Cancel'))
+  if (rete.length || !root.querySelector('.browser')) return 'Cancel non annulla solo la conferma'
+  await premuto(root.querySelector('.browser .item .danger'))
+  await premuto(inFinestra('Move to trash'))
+  const ok = rete.join() === `/api/progetto?path=${encodeURIComponent('C:/v/vecchio.json')}`
+  await premuto(inFinestra('Cancel'))
+  return ok || rete.join()
+})
+await prova('File > Delete project: dice che e\' aperto e lo manda nel cestino', async () => {
+  rete.length = 0
+  const voce = (t) => [...root.querySelectorAll('.menubar button')].find((b) => b.textContent.trim().startsWith(t))
+  const file = voce('File')
+  file.dispatchEvent(new W.MouseEvent('pointerdown', { bubbles: true })); await pausa()
+  if (!voce('Delete project')) { file.click(); await pausa() }
+  await premuto(voce('Delete project'))
+  if (!root.querySelector('.dialog')?.textContent.includes('will be closed')) return 'non avvisa'
+  await premuto(inFinestra('Move to trash'))
+  return rete.join() === `/api/progetto?path=${encodeURIComponent('C:/tmp/p.json')}` || rete.join()
 })
 
 if (errori.length) console.log('errori:\n' + [...new Set(errori)].slice(0, 5).join('\n'))

@@ -822,6 +822,10 @@ button.chip.on { background: var(--accent-soft); color: var(--accent); }
 .browser .item { padding: 0 10px; min-height: 26px; display: flex; gap: 8px; align-items: center; }
 .browser .item .ico { color: var(--faint); }
 .browser .item:hover { background: var(--panel-2); }
+/* il cestino di una riga si vede sempre, ma tenue: nascosto non lo si trovava */
+.browser .item > .icon.danger, .recente-riga > .icon.danger { flex: none; opacity: .4; }
+.browser .item:hover > .icon.danger, .recente-riga:hover > .icon.danger, .item > .icon.danger:focus-visible, .recente-riga > .icon.danger:focus-visible { opacity: 1; }
+@media (hover: none) { .browser .item > .icon.danger, .recente-riga > .icon.danger { opacity: 1; } }
 .browser .item.picked { background: var(--accent-soft); }
 .browser .item.recente .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
 .crumb { font-size: 11px; color: var(--faint); margin-bottom: 8px; word-break: break-all; }

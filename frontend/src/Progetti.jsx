@@ -61,13 +61,22 @@ export function MenuProgetto({ path, name, raccolte, onApri, onChiudi, onFatto, 
             .catch(errore)} />
       )}
       {finestra === 'elimina' && (
-        <Confirm title="Delete the project" danger ok="Move to trash" onClose={() => setFinestra(null)}
-          message={<>Move «{name}» to the trash? The media files stay on disk. You can restore it
-            from the trash for 30 days.</>}
-          onOk={() => api.eliminaProgetto(path)
-            .then(fatto('elimina', (r) => `«${r.name}» moved to the trash`)).catch(errore)} />
+        <EliminaProgetto path={path} name={name} onClose={() => setFinestra(null)}
+          onFatto={onFatto} setError={setError} flash={flash} />
       )}
     </span>
+  )
+}
+
+/** La conferma prima del cestino, uguale ovunque si elimini un progetto. */
+export function EliminaProgetto({ path, name, aperto, onClose, onFatto, setError, flash }) {
+  return (
+    <Confirm title="Delete the project" danger ok="Move to trash" onClose={onClose}
+      message={<>Move «{name}» to the trash? {aperto && 'It is open now and will be closed. '}The media
+        files stay on disk. You can restore it from the project trash for 30 days.</>}
+      onOk={() => api.eliminaProgetto(path).then((r) => {
+        onFatto?.(r, 'elimina'); flash?.(`«${r.name}» moved to the trash`, 3500)
+      }).catch((e) => setError(e.message))} />
   )
 }
 

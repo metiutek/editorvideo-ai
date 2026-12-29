@@ -136,11 +136,12 @@ const cartellaRicordata = (chiave) => {
  * cui si parte e' l'ultima usata per quello scopo: arrivare ai propri file a
  * colpi di clic dalla cartella utente era la cosa piu' lenta dell'editor.
  * ``recenti`` mette in cima un elenco di scorciatoie (i progetti aperti di
- * recente): un clic e si apre.
+ * recente): un clic e si apre. ``onElimina({ path, name }, ricarica)`` mette un
+ * cestino su ogni riga; chi lo passa chiede conferma e poi chiama ``ricarica``.
  */
 export function FileBrowser({
   title, filter, multiple = true, onPick, onClose, startPath, memoria, recenti, cartella = false,
-  onPickFolder,
+  onPickFolder, onElimina,
 }) {
   const [cwd, setCwd] = useState(null)
   const [picked, setPicked] = useState([])
@@ -171,6 +172,12 @@ export function FileBrowser({
   const files = (cwd?.files || []).filter((f) => (filter ? filter(f.name) : true))
   const toggle = (path) => setPicked((p) =>
     p.includes(path) ? p.filter((x) => x !== path) : (multiple ? [...p, path] : [path]))
+  const cestina = (path, name) => onElimina && (
+    <button className="icon sm danger" title="Delete this project" aria-label={`Delete ${name}`}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); onElimina({ path, name }, () => load(cwd?.path)) }}>
+      <Icon name="cestino" size={14} /></button>
+  )
   const scegli = (paths) => { onPick(paths); onClose() }
 
   return (
@@ -221,6 +228,7 @@ export function FileBrowser({
                 <Icon name="apri" /> {r.name}
                 <span className="spacer" style={{ flex: 1 }} />
                 <span className="hint">{r.path}</span>
+                {cestina(r.path, r.name)}
               </div>
             ))}
             <div className="item hint" style={{ cursor: 'default' }}>Browse</div>
@@ -245,6 +253,7 @@ export function FileBrowser({
             <Icon name="video" /> {f.name}
             <span className="spacer" style={{ flex: 1 }} />
             <span className="hint">{(f.size / 1e6).toFixed(1)} MB</span>
+            {cestina(f.path, f.name.replace(/\.json$/i, ''))}
           </div>
         ))}
         {loading && <div role="status" className="item hint">Loading…</div>}

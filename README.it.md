@@ -940,7 +940,8 @@ dell'assistente ("this project").
 
 **Gestire i progetti** — ogni progetto ha un menu `…` (schermata iniziale, spazio della
 raccolta, testata): rinomina (file e cartella seguono il nome), duplica (stessi media, chat
-nuova), sposta in una raccolta o in una cartella, elimina. Eliminare porta il progetto nel
+nuova), sposta in una raccolta o in una cartella, elimina. Si elimina anche dal cestino su ogni riga di
+*Open project* e della schermata iniziale, o da *File → Delete project*. Eliminare porta il progetto nel
 cestino di vedit, da cui si ripristina per 30 giorni; i media non si toccano mai. Per gli
 agenti: `project_manage`.
 

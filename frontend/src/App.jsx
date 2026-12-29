@@ -2,7 +2,7 @@ import React, { memo, useMemo, useCallback, useEffect, useRef, useState } from '
 import { api, connectEvents } from './api.js'
 import Chat from './Chat.jsx'
 import { NuovaRaccolta, RaccolteHome, SpazioRaccolta } from './Raccolte.jsx'
-import { Cestino, MenuProgetto } from './Progetti.jsx'
+import { Cestino, EliminaProgetto, MenuProgetto } from './Progetti.jsx'
 import { Confirm, CopiaErrore, FileBrowser, NewProject, ProjectFormat, RenderDialog } from './Dialogs.jsx'
 import Voce from './Voce.jsx'
 import Generazione from './Generazione.jsx'
@@ -932,6 +932,8 @@ export default function App() {
     setSys((s) => (s ? { ...s, ...(r.recenti ? { recenti: r.recenti } : {}),
       ...(r.raccolte ? { raccolte: r.raccolte } : {}) } : s))
   }, [])
+  // il progetto di cui si sta chiedendo conferma: { path, name, ricarica? }
+  const [daEliminare, setDaEliminare] = useState(null)
   const chiudiProgetto = useCallback(() => api.chiudiProgetto()
     .then((r) => { progettoAperto(r) }).catch((e) => setError(e.message)), [progettoAperto])
   /** Dalla raccolta all'editor: lo stesso video aperto non si ricarica. */
@@ -1017,6 +1019,8 @@ export default function App() {
         c('esporta', 'Export…', { spento: !pieno }),
         { testo: 'Publish…', spento: !project, fn: () => setDialog('pubblica'), aiuto: 'Send an exported video to YouTube or TikTok' },
         null,
+        { testo: 'Delete project…', spento: !project || !path, fn: () => setDaEliminare({ path, name: project.name }),
+          aiuto: 'Move this project to the trash: it can be restored for 30 days' },
         { testo: 'Project trash…', fn: () => setDialog('cestino') },
       ]],
       ['Edit', [
@@ -1422,7 +1426,7 @@ Its memory and reference images reach the assistant in every video`}
         <Benvenuto recenti={sys.recenti} onNew={() => setDialog('new')}
           onOpen={() => setDialog('open')} onRecent={openProject}
           raccolte={sys.raccolte} onRaccolta={setRaccoltaAperta} onNuovaRaccolta={() => setDialog('nuova-raccolta')}
-          onCestino={() => setDialog('cestino')}
+          onCestino={() => setDialog('cestino')} onElimina={setDaEliminare}
           menu={(r) => (
             <MenuProgetto path={r.path} name={r.name} raccolte={sys.raccolte} setError={setError}
               flash={flash} onFatto={progettiCambiati} onApri={() => openProject(r.path)} />
@@ -1469,8 +1473,14 @@ Its memory and reference images reach the assistant in every video`}
       {dialog === 'open' && (
         <FileBrowser title="Open project" multiple={false} onClose={() => setDialog(null)}
           memoria="progetti" recenti={sys?.recenti}
-          filter={(n) => n.toLowerCase().endsWith('.json')}
+          // chat e piano viaggiano col progetto, non si aprono da soli
+          filter={(n) => /\.json$/i.test(n) && !/\.(chat|piano)\.json$/i.test(n)}
+          onElimina={(p, ricarica) => setDaEliminare({ ...p, ricarica })}
           onPick={([p]) => openProject(p)} />
+      )}
+      {daEliminare && (
+        <EliminaProgetto {...daEliminare} aperto={daEliminare.path === path} setError={setError} flash={flash}
+          onFatto={(r) => { progettiCambiati(r); daEliminare.ricarica?.() }} onClose={() => setDaEliminare(null)} />
       )}
       {dialog === 'import' && (
         <FileBrowser title="Import files" onClose={() => setDialog(null)} memoria="media"
@@ -1522,7 +1532,7 @@ const suAudio = (project, ids) => !project.tracks.some((t) => t.kind === 'video'
  * spenti e nessuna indicazione su da dove partire. Qui ci sono le due cose che
  * si possono fare, e i progetti aperti di recente a un clic.
  */
-function Benvenuto({ recenti, onNew, onOpen, onRecent, raccolte, onRaccolta, onNuovaRaccolta, onCestino, menu }) {
+function Benvenuto({ recenti, onNew, onOpen, onRecent, raccolte, onRaccolta, onNuovaRaccolta, onCestino, onElimina, menu }) {
   return (
     <div className="benvenuto">
       <div className="benvenuto-box">
@@ -1546,6 +1556,8 @@ function Benvenuto({ recenti, onNew, onOpen, onRecent, raccolte, onRaccolta, onN
                   <span className="nome">{r.name}</span>
                   <span className="hint">{r.path}</span>
                 </button>
+                <button className="icon sm danger" title="Delete this project" aria-label={`Delete ${r.name}`}
+                  onClick={() => onElimina({ path: r.path, name: r.name })}><Icon name="cestino" size={14} /></button>
                 {menu?.(r)}
               </div>
             )) : <div className="hint">Projects you open will be listed here.</div>}
