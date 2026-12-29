@@ -15,6 +15,7 @@ Le voci più recenti stanno in cima.
   volta sola, non a singhiozzo.
 - **Corretto: il fotogramma da fermi era quello accanto** all'export con girato a 24 o 25 fps in un progetto a
   30, o con clip accelerate; lo stesso difetto spostava i fotogrammi nei tratti che cominciano a meta' clip.
+- **Corretto: il video stava sopra alle finestre** (*Open project* e le altre) e alle maniglie del monitor.
 - **Corretto: cambiando progetto** il monitor finiva prima di fotografare quello vecchio.
 
 ### Il suono dentro ai grafici

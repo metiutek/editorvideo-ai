@@ -56,6 +56,11 @@ test('testo in scrittura: la bozza va sopra al documento solo nella sua clip', (
   assert.equal(v.tracks[0], p.tracks[0])
 })
 
+test('monitor: i livelli del quadro non escono sopra a maniglie e finestre', () => {
+  const css = readFileSync(new URL('./src/styles.css', import.meta.url), 'utf8')
+  assert.match(css.match(/^\.livecanvas \{[^}]*\}/m)[0], /isolation: isolate/)
+})
+
 test('monitor esatto: un pezzo letto a bocconi torna intero, frammento per frammento', () => {
   const scatola = (tipo, n) => { const b = new Uint8Array(8 + n).fill(7); new DataView(b.buffer).setUint32(0, b.length); [...tipo].forEach((c, i) => { b[4 + i] = c.charCodeAt(0) }); return [...b] }
   const testa = [...scatola('ftyp', 4), ...scatola('moov', 30)]

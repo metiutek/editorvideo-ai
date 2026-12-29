@@ -333,7 +333,8 @@ input[type=range]::-moz-range-thumb { width: 7px; height: 13px; border-radius: 2
 .live { position: absolute; inset: 16px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
 .live > * { grid-area: 1 / 1; }
 .preview:fullscreen .live { inset: 0; }
-.livecanvas { position: relative; overflow: hidden; background: #000; }
+/* i livelli del quadro si ordinano fra loro: senza isolarli finivano sopra a maniglie e finestre */
+.livecanvas { position: relative; isolation: isolate; overflow: hidden; background: #000; }
 .livelayer { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: center; will-change: transform, opacity; }
 .livehtml { pointer-events: none; }
 .liveesatto { z-index: 5; pointer-events: none; object-fit: contain; }
